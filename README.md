@@ -6,9 +6,11 @@ When you think out loud, ideas don't come out in order. You repeat yourself, cha
 
 voice → prompt keeps your words exactly as you said them, and beside them builds what you *mean*: a structured brief and a clean prompt, updated live as you talk.
 
-![A rambling dictation on the left becomes a structured brief and a clean prompt on the right, live](docs/demo.gif)
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/demo-poster.png" width="360" alt="Demo video: xQc dictates a rambling prompt to Claude while voice → prompt turns it into a clean one"></a>
+</p>
 
-<sub>An example session: the purple that turns into neon green, the leaderboard that gets dropped, and the quests the speaker comes back to.</sub>
+<p align="center"><sub>▶ <a href="docs/demo.mp4">Watch the 1-minute demo</a>: xQc dictating a prompt to Claude live on stream, and what voice → prompt makes of it. The panel is recreated from his words. Clip: xQc.</sub></p>
 
 ## What it does
 
@@ -52,7 +54,7 @@ Each update is one call to Claude Haiku, counted in your Claude Code usage.
 
 ### 2. Web app
 
-The two-column page in the animation above: what you said on the left, linked sentence by sentence to what you mean on the right. Hover a point to see where you said it.
+The two-column page in the demo video above: what you said on the left, linked sentence by sentence to what you mean on the right. Hover a point to see where you said it.
 
 Run it yourself with an [Anthropic API key](https://console.anthropic.com/):
 
