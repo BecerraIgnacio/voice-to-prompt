@@ -61,6 +61,11 @@ test('dictation in the box becomes a structure; Use swaps in the prompt; Back re
   expect(await ui.find({ type: 'Text', text: /Lo que querés decir/i })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Botones naranjas/ })).toBeTruthy()
 
+  expect((await ui.find({ type: 'Text', text: /2 puntos/ }))?.text).toContain('2 puntos · 1 cambió')
+  expect((await ui.find({ type: 'Button', key: 'raw' }))?.text).toBe('más')
+  await $.ui.press({ plugin: 'voice-to-prompt', key: 'raw' })
+  expect((await ui.find({ type: 'Button', key: 'raw' }))?.text).toBe('menos')
+
   // Use this prompt: the box gets the clean prompt
   await $.ui.press({ plugin: 'voice-to-prompt', key: 'use' })
   expect(box).toBe(REPLY.prompt)

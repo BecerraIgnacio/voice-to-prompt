@@ -26,6 +26,7 @@ declare module 'claude-code' {
       status: Status
       lang: string
       isApplied: boolean
+      isRawOpen: boolean
     }
   }
 }

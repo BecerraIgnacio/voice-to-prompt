@@ -18,6 +18,7 @@ const structA = atom({ plugin: 'voice-to-prompt', key: 'structure' } as const, n
 const statusA = atom({ plugin: 'voice-to-prompt', key: 'status' } as const, 'idle')
 const langA = atom({ plugin: 'voice-to-prompt', key: 'lang' } as const, 'en')
 const appliedA = atom({ plugin: 'voice-to-prompt', key: 'isApplied' } as const, false)
+const rawOpenA = atom({ plugin: 'voice-to-prompt', key: 'isRawOpen' } as const, false)
 
 // ---------- interface text, following the language you speak ----------
 const STR = {
@@ -27,7 +28,8 @@ const STR = {
     changed: 'changed', dropped: 'dropped',
     hint: 'Dictate or type in the prompt box. After a short pause the structured version appears here.',
     status: { idle: 'waiting', structuring: 'structuring…', synced: 'up to date', error: "couldn't structure, keep going", sent: 'sent' },
-    answerTag: 'answer', fixTag: 'fix',
+    answerTag: 'answer', fixTag: 'fix', more: 'more', less: 'less',
+    summary: (n: number, c: number, d: number) => [`${n} point${n === 1 ? '' : 's'}`, c && `${c} changed`, d && `${d} dropped`].filter(Boolean).join(' · '),
   },
   es: {
     said: 'Lo que dijiste', mean: 'Lo que querés decir', open: 'Sin resolver', prompt: 'Prompt listo para usar',
@@ -35,7 +37,8 @@ const STR = {
     changed: 'cambió', dropped: 'descartado',
     hint: 'Dictá o escribí en el cuadro de mensaje. Después de una pausa corta aparece acá la versión ordenada.',
     status: { idle: 'esperando', structuring: 'ordenando…', synced: 'al día', error: 'no se pudo ordenar, seguí', sent: 'enviado' },
-    answerTag: 'respuesta', fixTag: 'corregir',
+    answerTag: 'respuesta', fixTag: 'corregir', more: 'más', less: 'menos',
+    summary: (n: number, c: number, d: number) => [`${n} punto${n === 1 ? '' : 's'}`, c && `${c} cambi${c === 1 ? 'ó' : 'aron'}`, d && `${d} descartado${d === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
   },
   pt: {
     said: 'O que você disse', mean: 'O que você quer dizer', open: 'Em aberto', prompt: 'Prompt pronto para usar',
@@ -43,7 +46,8 @@ const STR = {
     changed: 'mudou', dropped: 'descartado',
     hint: 'Dite ou digite na caixa de mensagem. Depois de uma pausa curta, a versão organizada aparece aqui.',
     status: { idle: 'esperando', structuring: 'organizando…', synced: 'em dia', error: 'não deu para organizar, continue', sent: 'enviado' },
-    answerTag: 'resposta', fixTag: 'corrigir',
+    answerTag: 'resposta', fixTag: 'corrigir', more: 'mais', less: 'menos',
+    summary: (n: number, c: number, d: number) => [`${n} ponto${n === 1 ? '' : 's'}`, c && `${c} mud${c === 1 ? 'ou' : 'aram'}`, d && `${d} descartado${d === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
   },
 } as const
 type Lang = keyof typeof STR
@@ -65,7 +69,8 @@ Rules:
 - Colors: when a color is mentioned or described, give that item a "colors" entry {"text": the exact words naming it as they appear in the item's text, "hex": "#RRGGBB" best match}; update the hex when they adjust it. In "prompt" write the color name followed by its hex in parentheses. Items with no color get "colors": [].
 - Group items into a few sections with headings that fit the content. open_questions: at most 3, only real gaps.
 - Write everything in the speaker's language, short and concrete. "lang" is its ISO 639-1 code.
-- "prompt" restates the current idea as a request they could send to an AI assistant: only current points, nothing dropped, no markers. Every statement must come from what they said: no invented context and no requests or next steps they never said. If they never said what they want done, just describe the idea.
+- "prompt" restates the current idea as a request they could send to an AI assistant: only current points, nothing dropped, no markers. Every statement must come from what they said: no invented context and no requests or next steps they never said. If they never said what they want done, write the prompt as a plain statement of the idea ("Una aplicación tipo Tinder para perros, hecha en Next.js…"), with no imperative verb they did not say ("Describe", "Create", "Build", "Help me").
+- "goal" is the idea in one sentence, in the same plain terms: no invented action ("Describir…", "Crear…").
 - Reply with the JSON object only.`
 
 const COLOR = { type: 'object', additionalProperties: false, required: ['text', 'hex'], properties: { text: { type: 'string' }, hex: { type: 'string' } } }
@@ -347,21 +352,48 @@ export const register: Register = on => {
       if (cur?.prompt) await $.ui.copy({ text: cur.prompt, surface: press.surface })
     }
 
+    const isRawOpen = await read($, rawOpenA)
+    const toggleRaw = () => update($, rawOpenA, v => !v)
+    const statusColor = status === 'synced' ? 'success' : status === 'structuring' ? 'warning' : status === 'error' ? 'error' : undefined
+    const items = s ? s.sections.flatMap(sec => sec.items) : []
+    const summary = t.summary(
+      items.filter(i => i.status !== 'dropped').length,
+      items.filter(i => i.status === 'changed').length,
+      items.filter(i => i.status === 'dropped').length,
+    )
+
     return (
       <Box flexDirection="column" gap={1}>
-        <Text dimColor>● {t.status[status]}</Text>
+        <Text>
+          <Text color={statusColor} dimColor={!statusColor}>● </Text>
+          <Text dimColor>{t.status[status]}</Text>
+          {s ? <Text dimColor>{'  ·  '}{summary}</Text> : null}
+        </Text>
 
         <Box flexDirection="column">
-          <Text bold dimColor>{t.said.toUpperCase()}</Text>
-          {raw ? <Text dimColor maxLines={8}>{raw}</Text> : <Text dimColor>{t.hint}</Text>}
+          <Box flexDirection="row" gap={1}>
+            <Box flexGrow={1}>
+              <Text bold dimColor>{t.said.toUpperCase()}</Text>
+            </Box>
+            {raw ? (
+              <Button key="raw" plain dimColor onPress={toggleRaw}>
+                {isRawOpen ? t.less : t.more}
+              </Button>
+            ) : null}
+          </Box>
+          {raw ? (
+            <Text dimColor italic maxLines={isRawOpen ? 40 : 2}>{raw}</Text>
+          ) : (
+            <Text dimColor>{t.hint}</Text>
+          )}
         </Box>
 
         {s && (
           <Box flexDirection="column" gap={1}>
-            <Text bold dimColor>{t.mean.toUpperCase()}</Text>
             <Box flexDirection="column">
-              <Text bold size="heading">{s.title}</Text>
-              {s.goal ? rich(s.goal) : null}
+              <Text bold dimColor>{t.mean.toUpperCase()}</Text>
+              <Text bold size="title" color="claude">{s.title}</Text>
+              {s.goal ? <Text dimColor>{rich(s.goal)}</Text> : null}
             </Box>
 
             {s.sections.filter(sec => sec.items.length).map(sec => (
@@ -371,17 +403,19 @@ export const register: Register = on => {
                   <Box flexDirection="row" gap={1} key={it.id}>
                     <Box flexDirection="column" flexGrow={1} flexShrink={1}>
                       {it.status === 'changed' && it.previously ? (
-                        <Text dimColor strikethrough>{it.previously}</Text>
+                        <Text dimColor strikethrough>{'  '}{it.previously}</Text>
                       ) : null}
                       <Text dimColor={it.status === 'dropped'}>
-                        {it.status === 'changed' ? '↻ ' : it.status === 'dropped' ? '× ' : '• '}
+                        <Text color={it.status === 'changed' ? 'warning' : undefined} dimColor={it.status === 'current'}>
+                          {it.status === 'changed' ? '↻ ' : it.status === 'dropped' ? '× ' : '• '}
+                        </Text>
                         {rich(it.text, it.colors, it.status === 'dropped')}
-                        {it.status === 'changed' ? <Text color="warning"> {t.changed}</Text> : null}
+                        {it.status === 'changed' ? <Text color="warning" dimColor> {t.changed}</Text> : null}
                         {it.status === 'dropped' ? <Text dimColor> {t.dropped}</Text> : null}
                       </Text>
                     </Box>
-                    <Button key={`fix-${it.id}`} plain dimColor onPress={append(`${t.fixTag}: ${it.text}`)}>
-                      {t.fix}
+                    <Button key={`fix-${it.id}`} plain dimColor label={t.fix} onPress={append(`${t.fixTag}: ${it.text}`)}>
+                      ✎
                     </Button>
                   </Box>
                 ))}
@@ -394,17 +428,22 @@ export const register: Register = on => {
                 {s.open_questions.map(q => (
                   <Box flexDirection="row" gap={1} key={q.id}>
                     <Box flexGrow={1} flexShrink={1}>
-                      <Text>? {q.text}</Text>
+                      <Text>
+                        <Text color="warning">? </Text>
+                        {q.text}
+                      </Text>
                     </Box>
-                    <Button key={`answer-${q.id}`} plain onPress={append(`${t.answerTag}: ${q.text}`)}>{t.answer}</Button>
+                    <Button key={`answer-${q.id}`} plain dimColor onPress={append(`${t.answerTag}: ${q.text}`)}>
+                      {t.answer}
+                    </Button>
                   </Box>
                 ))}
               </Box>
             ) : null}
 
             {s.prompt ? (
-              <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-                <Text bold dimColor>{t.prompt}</Text>
+              <Box flexDirection="column" borderStyle="round" borderColor="claude" paddingX={1}>
+                <Text bold color="claude">{t.prompt}</Text>
                 {rich(s.prompt)}
               </Box>
             ) : null}
@@ -416,9 +455,7 @@ export const register: Register = on => {
                 </Button>
               ) : null}
               {isApplied ? <Button key="back" onPress={back}>{t.back}</Button> : null}
-              {s.prompt ? (
-                <Button key="copy" onPress={copy}>{t.copy}</Button>
-              ) : null}
+              {s.prompt ? <Button key="copy" onPress={copy}>{t.copy}</Button> : null}
             </Box>
           </Box>
         )}
