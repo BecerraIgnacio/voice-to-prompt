@@ -2,13 +2,12 @@
   "name": "voice-to-prompt",
   "version": "0.1.0",
   "private": true,
-  "description": "Speak messily, read it structured: live transcript on the left, Haiku-structured idea on the right.",
+  "description": "Speak messily, send a clean prompt. A Claude Code plugin and a web app that turn rambling speech into a structured brief.",
   "type": "module",
   "scripts": {
-    "start": "node server.mjs"
+    "start": "node web/server.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0",
-    "zod": "^4.6.7"
+    "@anthropic-ai/sdk": "^1.21.0"
   }
 }

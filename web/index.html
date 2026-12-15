@@ -142,6 +142,65 @@
 </main>
 
 <script>
+// On claude.ai this page runs as an artifact: `window.claude` gives it dictation
+// and Claude on the viewer's own account. Self-hosted (web/server.mjs), it has no
+// `window.claude`, so these stand-ins use the browser's speech recognition and
+// the local server, which calls Claude with your API key.
+if (!window.claude) {
+  const parse = (text) => {
+    try { return JSON.parse(text); } catch {}
+    const m = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
+    if (m) try { return JSON.parse(m[1]); } catch {}
+    const a = text.indexOf("{"), b = text.lastIndexOf("}");
+    if (a >= 0 && b > a) try { return JSON.parse(text.slice(a, b + 1)); } catch {}
+    return undefined;
+  };
+  const sample = async (input) => {
+    const res = await fetch("/api/complete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: input }) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw { code: res.status === 429 ? "rate_limited" : "upstream_error", message: data.error || res.statusText };
+    return { text: data.text, truncated: !!data.truncated };
+  };
+  sample.json = async (input, opts) => {
+    const { text } = await sample(input, opts);
+    const value = parse(text);
+    if (value === undefined) throw { code: "invalid_json", message: "no JSON in the reply", text };
+    return value;
+  };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const dictation = SR && (() => {
+    let rec = null, wanted = false;
+    const on = { partial() {}, final() {}, state() {} };
+    return {
+      async start() {
+        wanted = true;
+        rec = new SR();
+        rec.lang = navigator.language || "en-US";
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.onresult = (e) => {
+          let live = "";
+          for (let i = e.resultIndex; i < e.results.length; i++) {
+            const r = e.results[i];
+            if (r.isFinal) on.final({ text: r[0].transcript }); else live += r[0].transcript;
+          }
+          on.partial({ text: live });
+        };
+        rec.onerror = (e) => { if (e.error === "not-allowed") { wanted = false; on.state({ state: "idle", reason: "not_granted" }); } };
+        rec.onend = () => { if (wanted) rec.start(); else on.state({ state: "idle", reason: "stopped" }); };
+        rec.start();
+        on.state({ state: "listening" });
+      },
+      async stop() { wanted = false; rec?.stop(); },
+      onPartial(f) { on.partial = f; },
+      onFinal(f) { on.final = f; },
+      onState(f) { on.state = f; },
+    };
+  })();
+  window.claude = { use: async (name) => (name === "sample" ? sample : name === "dictation" ? dictation || null : null) };
+}
+</script>
+<script>
 {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -210,31 +269,42 @@ function applyLang(code) {
   if (focus) showFocus();
 }
 
-const RULES = `You turn someone's live, spoken thinking into a clean structure.
+const RULES = `You turn someone's spoken thinking into a clean brief. The point of this tool is that the result is BETTER than what they said: the same information, with the repetition, hesitation, false starts and transcription errors of speech taken out.
 
-Speech is messy: people ramble, repeat themselves, change their mind halfway, return to an earlier point, use filler words, and get transcribed imperfectly. Show what they MEAN right now.
+Two rules pull in different directions; keep both:
+1. Add no new information. Do not decide what something is (an app, a website) unless they said it, and add no features, causes, audiences or details they did not say. If something unnamed matters, ask it as an open question.
+2. Rewrite everything. Never copy their sentences. Condense, merge what they said twice into one point, put things in order, and fix obvious transcription mistakes (a word that makes no sense in context, a name misheard). Each fact appears ONCE in the whole result.
 
-Rules:
-- The transcript is numbered segments [n]. Cite segment numbers in "sources" for every item.
-- Greetings, small talk, filler and reactions ("hi", "hola", "ok", "bueno", "re bien", "eh", "um", "so yeah") are noise. Never make items or sections from them and never cite them.
-- When the speaker changes their mind ("actually", "no wait", "scratch that", "mejor no", "en realidad"), do not add a second item: update the original item to status "changed", put the new version in "text" and the old one in "previously", and cite both the original and the revision.
-- When they abandon something, keep it with status "dropped" and "previously" set, so the change stays visible.
-- When they return to an earlier point to add detail, merge the detail into that point.
-- A segment marked (answer to open question "...") answers that question: remove the question from open_questions and fold the answer into the relevant items (new or updated), citing the answer segment.
-- A segment marked (correction for point "ID": "...") is the speaker telling you how to fix that point: apply it to that point (rewrite, merge, split, move or drop it as they ask). It is an instruction about the structure, not new content, but cite it in that point's sources.
-- "Hand edits" are points the speaker rewrote by typing: keep those ids with exactly that text and colors, and status "current", unless later speech changes them.
-- Colors: when the speaker mentions or describes a color ("azul marino", "verde agua", "a blue like Facebook's", "más oscuro"), give that item a "colors" entry {"text": the exact words naming the color as they appear in the item's text, "hex": "#RRGGBB" your best match}. Update the hex when they adjust it. In "prompt", write each color name followed by its hex in parentheses, e.g. "azul marino (#1F2A44)". Items with no color get "colors": [].
-- Keep item ids and question ids stable: reuse ids from the previous structure for the same points. New ones get new ids.
-- Use ONLY what the speaker said. Never add facts, context or labels they did not say: do not decide what something is (an app, a website, a product, a project), and do not add causes, platforms, audiences, features or details. If they refer to something without naming it ("lo estuve probando", "it", "eso"), keep it unnamed ("lo que estuve probando"), and if knowing what it is matters, ask it as an open question.
-- Every item must be a point the speaker made. A remark about what they want done ("eso habría que corregirlo", "let's fix that") is not an item: it is the request, and it goes in "goal" and "prompt".
-- Group items into a few sections with headings that fit the content.
-- open_questions: at most 3, only real gaps or unresolved choices in what was said, phrased as short questions to the speaker.
-- Write everything (headings included) in the speaker's language, short and concrete. "lang" is its ISO 639-1 code.
-- "prompt" restates the current idea as a request the speaker could paste into an AI assistant: only current points, nothing dropped. Every statement in it must come from the transcript: no invented context ("I'm testing an app" when they only said "I was testing it"), and no requests, next steps or goals they never said (no "help me define...", "suggest...", "what do I need to start"). If they never said what they want done, just describe the idea. Before answering, check each sentence of "prompt" and "goal" against the transcript and remove anything not said.
-- If there is little to structure yet, return what you can.
+How to read the transcript:
+- It is numbered segments [n]. Cite in "sources" every segment an item comes from, its revisions included.
+- Greetings, filler, tests of the mic, thinking aloud ("bueno", "nada", "a ver si funciona", "eh", "la idea es que") are noise: drop them and never cite them.
+- Changes of mind ("no, mentira", "mejor", "actually"): keep only the final version as the item, status "changed", the old version in "previously". A point they abandon: status "dropped", "previously" set.
+- Returning to an earlier point adds detail to that point; it is not a new item.
+- A question they ask out loud ("¿cómo hacés que se lleven bien?") is usually part of what they want solved: fold it into "goal" and "prompt" as a request, once. It is not an open question.
+- A segment marked (answer to open question "...") answers that question: remove it from open_questions and fold the answer into the items, citing that segment.
+- A segment marked (correction for point "ID": "...") says how to change that point: apply it (rewrite, merge, split or drop it). It is an instruction, not new content, but cite it in that point's sources.
+- "Hand edits" are points the speaker rewrote by typing: keep those ids with exactly that text and colors, status "current", unless later speech changes them.
+
+Output:
+- "title": 2-5 words. "goal": one plain sentence of what they want, no invented action verb.
+- "sections": 2-5 sections named by topic (e.g. Producto, Funciones, Tecnología, Diseño, Restricciones). Items are short noun phrases of 2-10 words ("Hecho en Next.js", "Mascota mitad perro, mitad gato"), never "Quiero…" or "Que…". No two items say the same thing.
+- "open_questions": at most 3, only decisions they left open that the assistant would need ("¿Hace falta cuenta?"). Often none.
+- Colors: a color mentioned gets a "colors" entry on its item {"text": the exact color words as they appear in the item, "hex": "#RRGGBB"}; update the hex when they adjust it. In "prompt" write the color name then its hex in parentheses. Items with no color: "colors": [].
+- "prompt": a brief someone could send to an AI assistant. First line: one sentence saying what it is. Then "- " bullets, one per current point, in a sensible order. If they asked for something to be done, end with that request in one line. No filler, no first-person rambling, nothing dropped, never longer than needed.
+- Everything in the speaker's language; "lang" is its ISO 639-1 code. Reuse ids from the previous structure for the same points. If there is little to structure yet, return what you can.
+
+Example (Spanish):
+They said: "[1] bueno, a ver, quiero hacer una app para mi grupo de running [2] donde la gente vea los recorridos, eh, que sea nativa iOS y Android [3] no, mejor web, la mayoría abre el link desde WhatsApp [4] los recorridos con mapa [5] y que la gente se anote, que se anote a los recorridos digo [6] presupuesto cero, ¿cómo hago para que no me cueste nada?"
+Good prompt:
+"Una web para un grupo de running, que los miembros abren desde un link de WhatsApp.
+- Muestra los recorridos, cada uno con un mapa.
+- Los miembros se anotan a cada recorrido.
+- Presupuesto cero: tiene que ser gratis de hostear.
+¿Cómo la hago sin que me cueste nada?"
+Good items: Producto: "Web, abierta desde WhatsApp" (changed, previously "App nativa para iOS y Android", sources [1,2,3]); Funciones: "Recorridos con mapa" [2,4], "Anotarse a cada recorrido" [5]; Restricciones: "Gratis de hostear" [6]. open_questions: [].
 
 Reply with only one JSON object of exactly this shape:
-{"lang": "es", "title": "2-6 words", "goal": "one sentence", "sections": [{"heading": "...", "items": [{"id": "p1", "text": "...", "status": "current|changed|dropped", "previously": null, "colors": [{"text": "azul marino", "hex": "#1F2A44"}], "sources": [1, 2]}]}], "open_questions": [{"id": "q1", "text": "...", "sources": [3]}], "prompt": "..."}`;
+{"lang": "es", "title": "...", "goal": "...", "sections": [{"heading": "...", "items": [{"id": "p1", "text": "...", "status": "current|changed|dropped", "previously": null, "colors": [{"text": "azul marino", "hex": "#1F2A44"}], "sources": [1, 2]}]}], "open_questions": [{"id": "q1", "text": "...", "sources": [3]}], "prompt": "..."}`;
 
 // ---------- state ----------
 let segments = [];          // [{id, text, answers}]: the raw transcript, never rewritten
@@ -300,7 +370,7 @@ async function runStructure() {
     (handEdits ? `\n\nHand edits (keep exactly):\n${handEdits}` : "") +
     `\n\nFull transcript so far:\n${transcript}`;
   try {
-    const data = await sample.json(input, { model: "claude-haiku-5-5", modelTier: "quick", effort: "low" });
+    const data = await sample.json(input, { model: "claude-haiku-5-5", modelTier: "quick", effort: "medium" });
     if (sentEpoch !== epoch) return;
     syncedCount = sentCount;
     const next = clean(data);
