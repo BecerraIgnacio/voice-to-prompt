@@ -70,7 +70,15 @@ ANTHROPIC_API_KEY=sk-ant-... npm start
 
 Open http://localhost:3000 in Chrome or Edge. Speech recognition uses the browser's built-in engine; you can also type, or press **▶ Demo** to replay a scripted ramble. The microphone needs `localhost` or HTTPS.
 
-The same file, `web/index.html`, also runs as a Claude artifact on claude.ai. There it uses Claude's own dictation and the viewer's Claude account, so it needs no server or API key.
+#### Or ask your AI assistant
+
+Paste this into Claude (or Codex, or another assistant that can run code or publish pages):
+
+```
+Open the web app from https://github.com/BecerraIgnacio/voice-to-prompt for me. Follow the repo's AGENTS.md.
+```
+
+[`AGENTS.md`](AGENTS.md) tells the assistant how to run it without changing anything. On claude.ai it can publish the page as an artifact that runs on your own Claude account, with Claude's dictation, no server and no API key. On your computer it runs the local server with your API key.
 
 ## How it works
 
@@ -92,6 +100,7 @@ claude-plugin/voice-to-prompt/   Claude Code plugin (hooks module, types, tests)
 .claude-plugin/marketplace.json  makes this repo installable with /plugin install
 web/index.html                   web app (self-hosted, or as a Claude artifact)
 web/server.mjs                   small server that relays to Claude with your API key
+AGENTS.md                        how AI assistants should run and change this repo
 ```
 
 Plugin tests run with `claude plugin test claude-plugin/voice-to-prompt`.
