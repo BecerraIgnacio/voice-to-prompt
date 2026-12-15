@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>voice → prompt</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #fff; --ink: #1d1d1b; --muted: #8a877f; --line: #e4e1d8;
+    --accent: #3b5bdb; --accent-soft: #e7ecff; --changed: #b7791f; --changed-soft: #fdf3e1;
+    --dropped: #a3a09a; --hl: #fff1a8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; letter-spacing: .2px; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  button, select { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  #mic { background: var(--ink); color: #fff; border-color: var(--ink); min-width: 120px; }
+  #mic.on { background: #c92a2a; border-color: #c92a2a; }
+  #mic.on::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #fff; margin-right: 8px; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  #status { font-size: 13px; color: var(--muted); min-width: 110px; text-align: right; }
+  #status.busy::after { content: " ●"; animation: pulse .8s infinite; color: var(--accent); }
+  #status.err { color: #c92a2a; }
+
+  main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .pane { display: flex; flex-direction: column; min-height: 0; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  .pane > h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0; padding: 14px 24px 8px; font-weight: 600; }
+  .scroll { flex: 1; overflow-y: auto; padding: 4px 24px 24px; }
+
+  /* Left: what you said */
+  #transcript { font-size: 17px; line-height: 1.75; }
+  .seg { border-radius: 4px; padding: 1px 2px; transition: background .15s; cursor: default; }
+  .seg .n { font-size: 10px; color: var(--muted); vertical-align: super; margin-right: 2px; user-select: none; }
+  .seg.hl { background: var(--hl); }
+  .seg.dim { color: var(--dropped); }
+  #interim { color: var(--muted); font-style: italic; }
+  .empty { color: var(--muted); font-size: 15px; }
+  #typebar { display: flex; gap: 8px; padding: 10px 24px 14px; border-top: 1px solid var(--line); }
+  #typebar input { flex: 1; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
+
+  /* Right: what you mean */
+  #s-title { font-size: 22px; font-weight: 650; margin: 4px 0 2px; }
+  #s-goal { color: #4a4843; margin: 0 0 18px; }
+  .section h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--accent); margin: 18px 0 6px; }
+  .item { display: flex; gap: 10px; padding: 7px 10px; margin: 0 -10px; border-radius: 8px; transition: background .15s; }
+  .item::before { content: "•"; color: var(--muted); }
+  .item.hl { background: var(--accent-soft); }
+  .item .body { flex: 1; }
+  .item .was { display: block; font-size: 13px; color: var(--muted); text-decoration: line-through; }
+  .item .tag { font-size: 11px; font-weight: 600; border-radius: 4px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+  .item.changed .tag { background: var(--changed-soft); color: var(--changed); }
+  .item.changed::before { content: "↻"; color: var(--changed); }
+  .item.dropped { color: var(--dropped); }
+  .item.dropped .text { text-decoration: line-through; }
+  .item.dropped::before { content: "×"; }
+  .item.dropped .tag { background: #efeeea; color: var(--dropped); }
+  .item.fresh { animation: fresh 1.2s ease-out; }
+  @keyframes fresh { from { background: #dff5e3; } to { background: transparent; } }
+  .q { color: #4a4843; }
+  .q::before { content: "?"; color: var(--changed); font-weight: 700; }
+  #prompt-wrap { margin-top: 24px; border: 1px solid var(--line); border-radius: 10px; background: #fbfaf7; }
+  #prompt-wrap header { padding: 8px 12px; background: transparent; border-bottom: 1px solid var(--line); }
+  #prompt-wrap h3 { margin: 0 auto 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
+  #prompt { white-space: pre-wrap; padding: 12px; margin: 0; font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .hidden { display: none !important; }
+
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>voice → prompt <span>· speak messily, read it structured</span></h1>
+  <span id="status">idle</span>
+  <select id="lang" title="Speech language">
+    <option value="en-US">English</option>
+    <option value="es-AR">Español (AR)</option>
+    <option value="es-ES">Español (ES)</option>
+    <option value="pt-BR">Português</option>
+  </select>
+  <button id="demo" title="Play a scripted ramble to see how it works">▶ Demo</button>
+  <button id="clear">Clear</button>
+  <button id="mic">Start talking</button>
+</header>
+
+<main>
+  <section class="pane">
+    <h2>What you said</h2>
+    <div class="scroll" id="left">
+      <div id="transcript"><p class="empty" id="t-empty">Press <b>Start talking</b> and think out loud. Change your mind, go back, ramble. Everything you say stays here, word for word.</p></div>
+      <span id="interim"></span>
+    </div>
+    <form id="typebar">
+      <input id="typed" placeholder="…or type a sentence (no mic needed)" autocomplete="off" />
+      <button>Add</button>
+    </form>
+  </section>
+
+  <section class="pane">
+    <h2>What you mean</h2>
+    <div class="scroll" id="right">
+      <p class="empty" id="s-empty">The structured version builds itself here as you talk. Hover a point to see where you said it.</p>
+      <div id="structured" class="hidden">
+        <div id="s-title"></div>
+        <p id="s-goal"></p>
+        <div id="sections"></div>
+        <div id="questions" class="section"></div>
+        <div id="prompt-wrap">
+          <header><h3>Ready-to-use prompt</h3><button id="copy">Copy</button></header>
+          <pre id="prompt"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- state ----------
+let segments = [];          // [{id, text}] — the raw transcript, never rewritten
+let structure = null;       // last structure from the model
+let interim = "";
+let epoch = 0;             // bumps on Clear so late responses are ignored
+
+// ---------- transcript (left) ----------
+function addSegment(text) {
+  text = text.trim();
+  if (!text) return;
+  const seg = { id: segments.length + 1, text };
+  segments.push(seg);
+  $("t-empty")?.remove();
+  const el = document.createElement("span");
+  el.className = "seg";
+  el.dataset.id = seg.id;
+  el.innerHTML = `<span class="n">${seg.id}</span>${esc(text)} `;
+  $("transcript").appendChild(el);
+  $("left").scrollTop = $("left").scrollHeight;
+  scheduleStructure();
+}
+function setInterim(text) {
+  interim = text;
+  $("interim").textContent = text;
+  $("left").scrollTop = $("left").scrollHeight;
+}
+
+// ---------- structuring loop: at most one request in flight, one queued ----------
+let inFlight = false, dirty = false, timer = null;
+function scheduleStructure() {
+  clearTimeout(timer);
+  timer = setTimeout(runStructure, 500);   // small pause so bursts of speech batch together
+}
+async function runStructure() {
+  if (inFlight) { dirty = true; return; }
+  if (!segments.length) return;
+  inFlight = true; dirty = false;
+  setStatus("structuring", "busy");
+  const sentCount = segments.length, sentEpoch = epoch;
+  try {
+    const res = await fetch("/api/structure", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ segments, previous: structure }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (sentEpoch !== epoch) return;
+    renderStructure(data);
+    setStatus(`synced · ${sentCount} segment${sentCount === 1 ? "" : "s"}`);
+  } catch (err) {
+    setStatus(err.message, "err");
+  } finally {
+    inFlight = false;
+    if (dirty) runStructure();
+  }
+}
+function setStatus(text, cls = "") { const s = $("status"); s.textContent = text; s.className = cls; }
+
+// ---------- structure (right) ----------
+function renderStructure(next) {
+  const prevText = new Map();
+  for (const sec of structure?.sections ?? []) for (const it of sec.items) prevText.set(it.id, it.text + it.status);
+  structure = next;
+
+  $("s-empty").classList.add("hidden");
+  $("structured").classList.remove("hidden");
+  $("s-title").textContent = next.title;
+  $("s-goal").textContent = next.goal;
+
+  $("sections").innerHTML = next.sections.filter((s) => s.items.length).map((sec) => `
+    <div class="section"><h3>${esc(sec.heading)}</h3>
+      ${sec.items.map((it) => {
+        const fresh = prevText.get(it.id) !== it.text + it.status ? " fresh" : "";
+        const tag = it.status === "changed" ? `<span class="tag">changed</span>` : it.status === "dropped" ? `<span class="tag">dropped</span>` : "";
+        const was = it.status === "changed" && it.previously ? `<span class="was">${esc(it.previously)}</span>` : "";
+        return `<div class="item ${it.status}${fresh}" data-src="${it.sources.join(",")}">
+          <div class="body">${was}<span class="text">${esc(it.text)}</span>${tag}</div></div>`;
+      }).join("")}
+    </div>`).join("");
+
+  $("questions").innerHTML = next.open_questions.length
+    ? `<h3>Still open</h3>` + next.open_questions.map((q) =>
+        `<div class="item q" data-src="${q.sources.join(",")}"><div class="body">${esc(q.text)}</div></div>`).join("")
+    : "";
+  $("prompt").textContent = next.prompt;
+
+  // fade transcript segments that only feed dropped points
+  const live = new Set(), dead = new Set();
+  for (const sec of next.sections) for (const it of sec.items)
+    for (const n of it.sources) (it.status === "dropped" ? dead : live).add(n);
+  document.querySelectorAll(".seg").forEach((el) => {
+    const n = +el.dataset.id;
+    el.classList.toggle("dim", dead.has(n) && !live.has(n));
+  });
+}
+
+// ---------- side-by-side linking ----------
+function clearHl() { document.querySelectorAll(".hl").forEach((e) => e.classList.remove("hl")); }
+$("right").addEventListener("mouseover", (e) => {
+  const item = e.target.closest(".item[data-src]");
+  clearHl();
+  if (!item) return;
+  item.classList.add("hl");
+  const ids = item.dataset.src.split(",").filter(Boolean);
+  ids.forEach((n) => document.querySelector(`.seg[data-id="${n}"]`)?.classList.add("hl"));
+  document.querySelector(`.seg[data-id="${ids[0]}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+});
+$("left").addEventListener("mouseover", (e) => {
+  const seg = e.target.closest(".seg");
+  clearHl();
+  if (!seg) return;
+  seg.classList.add("hl");
+  document.querySelectorAll("#right .item[data-src]").forEach((it) => {
+    if (it.dataset.src.split(",").includes(seg.dataset.id)) it.classList.add("hl");
+  });
+});
+document.querySelectorAll(".pane").forEach((p) => p.addEventListener("mouseleave", clearHl));
+
+// ---------- speech ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+$("mic").onclick = () => (listening ? stopMic() : startMic());
+function startMic() {
+  if (!SR) { setStatus("No speech API here — use Chrome/Edge/Safari, or type", "err"); return; }
+  rec = new SR();
+  rec.lang = $("lang").value;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = (e) => {
+    let live = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) addSegment(r[0].transcript); else live += r[0].transcript;
+    }
+    setInterim(live);
+  };
+  rec.onerror = (e) => { if (e.error !== "no-speech" && e.error !== "aborted") setStatus("mic: " + e.error, "err"); };
+  rec.onend = () => { if (listening) rec.start(); };   // browsers stop after silence; keep going
+  rec.start();
+  listening = true;
+  $("mic").classList.add("on"); $("mic").textContent = "Listening";
+}
+function stopMic() {
+  listening = false;
+  rec?.stop();
+  if (interim) addSegment(interim);
+  setInterim("");
+  $("mic").classList.remove("on"); $("mic").textContent = "Start talking";
+}
+$("lang").onchange = () => { if (listening) { stopMic(); startMic(); } };
+
+// ---------- typing fallback, clear, copy ----------
+$("typebar").onsubmit = (e) => { e.preventDefault(); addSegment($("typed").value); $("typed").value = ""; };
+$("clear").onclick = () => {
+  segments = []; structure = null; epoch++; dirty = false; clearTimeout(timer); setInterim("");
+  $("transcript").innerHTML = `<p class="empty" id="t-empty">Cleared. Start again whenever you like.</p>`;
+  $("structured").classList.add("hidden"); $("s-empty").classList.remove("hidden");
+  setStatus("idle");
+};
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText($("prompt").textContent);
+  $("copy").textContent = "Copied"; setTimeout(() => ($("copy").textContent = "Copy"), 1200);
+};
+
+// ---------- demo: a scripted ramble, "spoken" word by word ----------
+const DEMO = [
+  "ok so I want to build like a small app for my running club",
+  "where people can see the weekly routes and sign up for them",
+  "it should be a mobile app, native, iOS and Android",
+  "and um there should be a leaderboard of who ran the most kilometers",
+  "actually no wait, a web app is fine, most people just open the link from WhatsApp",
+  "the routes need a map, with the start point and the distance",
+  "hmm the leaderboard, forget it, some people felt bad about that last year",
+  "going back to the routes, they should also show the pace group, like slow medium fast",
+  "budget is basically zero so it has to be free to host",
+  "and I'm not sure yet if people need accounts or just put their name",
+];
+$("demo").onclick = async () => {
+  if (listening) stopMic();
+  $("demo").disabled = true;
+  for (const line of DEMO) {
+    const words = line.split(" ");
+    for (let i = 1; i <= words.length; i++) { setInterim(words.slice(0, i).join(" ")); await sleep(70); }
+    setInterim(""); addSegment(line); await sleep(500);
+  }
+  $("demo").disabled = false;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+</script>
+</body>
+</html>
