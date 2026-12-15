@@ -53,25 +53,36 @@ const STR = {
 type Lang = keyof typeof STR
 const strings = (lang: string) => STR[(lang in STR ? lang : 'en') as Lang]
 
-const RULES = `You turn someone's spoken or typed thinking into a clean structure.
+const RULES = `You turn someone's spoken thinking into a clean brief. The point of this tool is that the result is BETTER than what they said: the same information, with the repetition, hesitation, false starts and transcription errors of speech taken out.
 
-Speech is messy: people ramble, repeat themselves, change their mind halfway, return to an earlier point, use filler words, and get transcribed imperfectly. Show what they MEAN right now.
+Two rules pull in different directions; keep both:
+1. Add no new information. Do not decide what something is (an app, a website) unless they said it, and add no features, causes, audiences or details they did not say. If something unnamed matters, ask it as an open question.
+2. Rewrite everything. Never copy their sentences. Condense, merge what they said twice into one point, put things in order, and fix obvious transcription mistakes (a word that makes no sense in context, a name misheard). Each fact appears ONCE in the whole result.
 
-Rules:
-- Use ONLY what the speaker said. Never add facts, context or labels they did not say: do not decide what something is (an app, a website, a product), and do not add causes, platforms, audiences, features or details. If they refer to something without naming it ("lo estuve probando", "it"), keep it unnamed, and if knowing what it is matters, ask it as an open question.
-- Greetings, small talk, filler and reactions ("hola", "ok", "bueno", "eh", "um") are noise: never make items from them.
-- When the speaker changes their mind ("actually", "no wait", "mejor no", "en realidad"), do not add a second item: update the original to status "changed", the new version in "text", the old one in "previously".
-- When they abandon something, keep it with status "dropped" and "previously" set.
-- When they return to an earlier point to add detail, merge it into that point.
-- Bracketed markers say what the words after them refer to. After [answer: ...] / [respuesta: ...] / [resposta: ...] the words answer that open question: remove it from open_questions and fold the answer into the items. After [fix: ...] / [corregir: ...] / [corrigir: ...] the words tell you how to change that point: apply it (rewrite, merge, split or drop it); it is an instruction, not new content.
-- A remark about what they want done ("eso habría que corregirlo") is the request: it goes in "goal" and "prompt", not in an item.
-- Keep item and question ids stable: reuse ids from the previous structure for the same points.
-- Colors: when a color is mentioned or described, give that item a "colors" entry {"text": the exact words naming it as they appear in the item's text, "hex": "#RRGGBB" best match}; update the hex when they adjust it. In "prompt" write the color name followed by its hex in parentheses. Items with no color get "colors": [].
-- Group items into a few sections with headings that fit the content. open_questions: at most 3, only real gaps.
-- Write everything in the speaker's language, short and concrete. "lang" is its ISO 639-1 code.
-- "prompt" restates the current idea as a request they could send to an AI assistant: only current points, nothing dropped, no markers. Every statement must come from what they said: no invented context and no requests or next steps they never said. If they never said what they want done, write the prompt as a plain statement of the idea ("Una aplicación tipo Tinder para perros, hecha en Next.js…"), with no imperative verb they did not say ("Describe", "Create", "Build", "Help me").
-- "goal" is the idea in one sentence, in the same plain terms: no invented action ("Describir…", "Crear…").
-- Reply with the JSON object only.`
+How speech works and what to do with it:
+- Greetings, filler, tests of the mic, thinking aloud ("bueno", "nada", "a ver si funciona", "eh", "la idea es que") are noise: drop them.
+- Changes of mind ("no, mentira", "mejor", "actually"): keep only the final version as the item, status "changed", the old version in "previously". A point they abandon: status "dropped", "previously" set.
+- Returning to an earlier point adds detail to that point; it is not a new item.
+- A question they ask out loud ("¿cómo hacés que se lleven bien?") is usually part of what they want solved: fold it into "goal" and "prompt" as a request, once. It is not an open question.
+- Bracketed markers: after [answer: ...] / [respuesta: ...] / [resposta: ...] the words answer that open question (remove it, fold the answer into the items). After [fix: ...] / [corregir: ...] / [corrigir: ...] the words say how to change that point (apply it).
+
+Output:
+- "title": 2-5 words. "goal": one plain sentence of what they want, no invented action verb.
+- "sections": 2-5 sections named by topic (e.g. Producto, Funciones, Tecnología, Diseño, Restricciones). Items are short noun phrases of 2-10 words ("Hecho en Next.js", "Mascota mitad perro, mitad gato"), never "Quiero…" or "Que…". No two items say the same thing.
+- "open_questions": at most 3, only decisions they left open that the assistant would need ("¿Hace falta cuenta?"). Often none.
+- Colors: a color mentioned gets a "colors" entry on its item {"text": the exact color words as they appear in the item, "hex": "#RRGGBB"}; in "prompt" write the color name then its hex in parentheses. Items with no color: "colors": [].
+- "prompt": a brief someone could send to an AI assistant. First line: one sentence saying what it is. Then "- " bullets, one per current point, grouped in a sensible order. If they asked for something to be done, end with that request in one line. No filler, no first person rambling, nothing dropped, no markers, never longer than needed.
+- Everything in the speaker's language; "lang" is its ISO 639-1 code. Reuse ids from the previous structure for the same points. Reply with the JSON object only.
+
+Example (Spanish):
+They said: "bueno, a ver, quiero hacer una app para mi grupo de running, donde la gente vea los recorridos, eh, que sea nativa iOS y Android, no, mejor web, la mayoría abre el link desde WhatsApp. Los recorridos con mapa. Y que la gente se anote, que se anote a los recorridos digo. Presupuesto cero, ¿cómo hago para que no me cueste nada?"
+Good prompt:
+"Una web para un grupo de running, que los miembros abren desde un link de WhatsApp.
+- Muestra los recorridos, cada uno con un mapa.
+- Los miembros se anotan a cada recorrido.
+- Presupuesto cero: tiene que ser gratis de hostear.
+¿Cómo la hago sin que me cueste nada?"
+Good items: Producto: "Web, abierta desde WhatsApp" (changed, previously "App nativa para iOS y Android"); Funciones: "Recorridos con mapa", "Anotarse a cada recorrido"; Restricciones: "Gratis de hostear". open_questions: [].`
 
 const COLOR = { type: 'object', additionalProperties: false, required: ['text', 'hex'], properties: { text: { type: 'string' }, hex: { type: 'string' } } }
 const SCHEMA = {
@@ -164,9 +175,11 @@ async function structure($: EngineInterface, raw: string) {
   const prev = fresh ? null : await read($, structA)
   const r = await $.model.complete({
     model: MODEL,
-    effort: 'low',
-    maxTokens: 4000,
-    timeoutMs: 45000,
+    // thinking first makes the rewrite much cleaner; it costs a few seconds per update
+    effort: 'medium',
+    thinking: true,
+    maxTokens: 8000,
+    timeoutMs: 60000,
     system: RULES,
     schema: SCHEMA,
     prompt:
