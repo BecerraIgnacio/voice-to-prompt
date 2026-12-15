@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Voice to prompt</title>
-<meta name="claude:search" content="A two-pane voice notepad: you think out loud and the left side keeps your exact words while the right side turns them into a structured idea that updates live. Changes of mind are shown as changed or dropped points, each linked back to the sentence it came from. Open questions can be answered by voice to resolve them. Any point can be fixed by typing (pencil) or by saying what to change (mic). The interface follows the language you speak. Ends with a clean prompt you can copy. Like a live meeting-notes summarizer for your own rambling.">
+<meta name="claude:search" content="A two-pane voice notepad: you think out loud and the left side keeps your exact words while the right side turns them into a structured idea that updates live. Changes of mind are shown as changed or dropped points, each linked back to the sentence it came from. Open questions can be answered by voice to resolve them. Colors you mention show up as colored words with a swatch you can adjust. Any point can be fixed by typing (pencil) or by saying what to change (mic). The interface follows the language you speak. Ends with a clean prompt you can copy. Like a live meeting-notes summarizer for your own rambling.">
 <style>
   :root { color-scheme: light dark;
     --bg: light-dark(#f6f5f1,#141413); --panel: light-dark(#fff,#1e1e1c); --ink: light-dark(#1d1d1b,#ecebe6); --muted: light-dark(#8a877f,#8f8c84); --line: light-dark(#e4e1d8,#33322e);
@@ -93,6 +93,11 @@
   .item .tag.pin { background: var(--accent-soft); color: var(--accent); }
   .edit-box { width: 100%; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; padding: 4px 8px; resize: none; overflow: hidden; }
   .item.editing .tools { display: none; }
+  .col { font-weight: 600; white-space: nowrap; }
+  .col.low { color: inherit; text-decoration: underline 3px; text-underline-offset: 3px; }
+  .sw { display: inline-block; width: .9em; height: .9em; border-radius: 3px; margin-right: 4px; vertical-align: -.1em; border: 1px solid color-mix(in srgb, var(--ink) 30%, transparent); }
+  .item .sw { cursor: pointer; }
+  .item .sw:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
 </style>
 </head>
 <body>
@@ -153,7 +158,7 @@ const STR = {
     s_empty: "The structured version builds itself here as you talk. Hover a point to see where you said it.",
     prompt_h: "Ready-to-use prompt", copy: "Copy", copied: "Copied", copy_fail: "Select and copy",
     open_h: "Still open", changed: "changed", dropped: "dropped", answer: "Answer", answering: "Answering:", done: "Done", ans_tag: "answer",
-    edit: "Edit", fix_voice: "Say what to fix", fixing: "Fixing:", fix_tag: "correction", edited: "edited",
+    edit: "Edit", fix_voice: "Say what to fix", fixing: "Fixing:", fix_tag: "correction", edited: "edited", pick: "Click to adjust the color",
     structuring: "structuring", synced: (n) => `synced · ${n} segment${n === 1 ? "" : "s"}`, cleared: "Cleared. Start again whenever you like.",
     no_claude: "Claude isn't available in this view", not_allowed: "Claude access not allowed", busy: "Claude is busy, keep talking",
     retry: "couldn't structure, will retry on next sentence", no_mic: "mic not allowed, you can type",
@@ -166,7 +171,7 @@ const STR = {
     s_empty: "Acá se arma la versión ordenada mientras hablás. Pasá el mouse por un punto para ver dónde lo dijiste.",
     prompt_h: "Prompt listo para usar", copy: "Copiar", copied: "Copiado", copy_fail: "Seleccioná y copiá",
     open_h: "Sin resolver", changed: "cambió", dropped: "descartado", answer: "Responder", answering: "Respondiendo:", done: "Listo", ans_tag: "respuesta",
-    edit: "Editar", fix_voice: "Decir qué corregir", fixing: "Corrigiendo:", fix_tag: "corrección", edited: "editado",
+    edit: "Editar", fix_voice: "Decir qué corregir", fixing: "Corrigiendo:", fix_tag: "corrección", edited: "editado", pick: "Tocá para ajustar el color",
     structuring: "ordenando", synced: (n) => `al día · ${n} segmento${n === 1 ? "" : "s"}`, cleared: "Borrado. Empezá de nuevo cuando quieras.",
     no_claude: "Claude no está disponible en esta vista", not_allowed: "No se permitió usar Claude", busy: "Claude está ocupado, seguí hablando",
     retry: "no se pudo ordenar, reintenta con la próxima frase", no_mic: "micrófono no permitido, podés escribir",
@@ -179,7 +184,7 @@ const STR = {
     s_empty: "A versão organizada se monta aqui enquanto você fala. Passe o mouse sobre um ponto para ver onde você disse.",
     prompt_h: "Prompt pronto para usar", copy: "Copiar", copied: "Copiado", copy_fail: "Selecione e copie",
     open_h: "Em aberto", changed: "mudou", dropped: "descartado", answer: "Responder", answering: "Respondendo:", done: "Pronto", ans_tag: "resposta",
-    edit: "Editar", fix_voice: "Dizer o que corrigir", fixing: "Corrigindo:", fix_tag: "correção", edited: "editado",
+    edit: "Editar", fix_voice: "Dizer o que corrigir", fixing: "Corrigindo:", fix_tag: "correção", edited: "editado", pick: "Clique para ajustar a cor",
     structuring: "organizando", synced: (n) => `em dia · ${n} segmento${n === 1 ? "" : "s"}`, cleared: "Limpo. Comece de novo quando quiser.",
     no_claude: "Claude não está disponível nesta visualização", not_allowed: "Uso do Claude não permitido", busy: "Claude está ocupado, continue falando",
     retry: "não deu para organizar, tenta de novo na próxima frase", no_mic: "microfone não permitido, você pode digitar",
@@ -217,7 +222,8 @@ Rules:
 - When they return to an earlier point to add detail, merge the detail into that point.
 - A segment marked (answer to open question "...") answers that question: remove the question from open_questions and fold the answer into the relevant items (new or updated), citing the answer segment.
 - A segment marked (correction for point "ID": "...") is the speaker telling you how to fix that point: apply it to that point (rewrite, merge, split, move or drop it as they ask). It is an instruction about the structure, not new content, but cite it in that point's sources.
-- "Hand edits" are points the speaker rewrote by typing: keep those ids with exactly that text and status "current", unless later speech changes them.
+- "Hand edits" are points the speaker rewrote by typing: keep those ids with exactly that text and colors, and status "current", unless later speech changes them.
+- Colors: when the speaker mentions or describes a color ("azul marino", "verde agua", "a blue like Facebook's", "más oscuro"), give that item a "colors" entry {"text": the exact words naming the color as they appear in the item's text, "hex": "#RRGGBB" your best match}. Update the hex when they adjust it. In "prompt", write each color name followed by its hex in parentheses, e.g. "azul marino (#1F2A44)". Items with no color get "colors": [].
 - Keep item ids and question ids stable: reuse ids from the previous structure for the same points. New ones get new ids.
 - Group items into a few sections with headings that fit the content (e.g. Product, Features, Tech, Constraints, Audience). Never invent content the speaker did not say.
 - open_questions: at most 3, only real gaps or unresolved choices in what was said, phrased as short questions to the speaker.
@@ -226,14 +232,14 @@ Rules:
 - If there is little to structure yet, return what you can.
 
 Reply with only one JSON object of exactly this shape:
-{"lang": "es", "title": "2-6 words", "goal": "one sentence", "sections": [{"heading": "...", "items": [{"id": "p1", "text": "...", "status": "current|changed|dropped", "previously": null, "sources": [1, 2]}]}], "open_questions": [{"id": "q1", "text": "...", "sources": [3]}], "prompt": "..."}`;
+{"lang": "es", "title": "2-6 words", "goal": "one sentence", "sections": [{"heading": "...", "items": [{"id": "p1", "text": "...", "status": "current|changed|dropped", "previously": null, "colors": [{"text": "azul marino", "hex": "#1F2A44"}], "sources": [1, 2]}]}], "open_questions": [{"id": "q1", "text": "...", "sources": [3]}], "prompt": "..."}`;
 
 // ---------- state ----------
 let segments = [];          // [{id, text, answers}]: the raw transcript, never rewritten
 let structure = null;       // last structure from Claude
 let syncedCount = 0;        // segments Claude has seen
 let focus = null;           // {kind: "answer"|"fix", id, text}: what the next words are about
-let pins = new Map();       // item id -> text the speaker typed by hand
+let pins = new Map();       // item id -> {text, colors} the speaker set by hand
 let editing = false, pendingRender = null, forceSync = false;
 let epoch = 0;              // bumps on Clear so late answers are ignored
 let listening = false;
@@ -286,7 +292,7 @@ async function runStructure() {
   const transcript = segments.map((s) =>
     `[${s.id}] ${s.about?.kind === "answer" ? `(answer to open question "${s.about.text}") `
       : s.about?.kind === "fix" ? `(correction for point "${s.about.id}": "${s.about.text}") ` : ""}${s.text}`).join("\n");
-  const handEdits = [...pins].map(([id, txt]) => `- ${id}: ${txt}`).join("\n");
+  const handEdits = [...pins].map(([id, pin]) => `- ${id}: ${pin.text}${pin.colors.length ? ` [colors: ${pin.colors.map((c) => `${c.text} = ${c.hex}`).join(", ")}]` : ""}`).join("\n");
   const input = RULES +
     (structure ? `\n\nPrevious structure (keep ids stable):\n${JSON.stringify(structure)}` : "") +
     (handEdits ? `\n\nHand edits (keep exactly):\n${handEdits}` : "") +
@@ -315,6 +321,50 @@ async function runStructure() {
   }
 }
 
+// ---------- colors ----------
+function normHex(h) {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(h ?? "").trim());
+  if (!m) return null;
+  const x = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  return "#" + x.toLowerCase();
+}
+const lum = (hex) => {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+};
+function bgHex() {
+  const m = getComputedStyle(document.body).backgroundColor.match(/\d+/g) ?? [255, 255, 255];
+  return "#" + m.slice(0, 3).map((n) => (+n).toString(16).padStart(2, "0")).join("");
+}
+// colored words only where they stay readable on this background; otherwise an underline in that color
+function chip(label, hex, attrs = "") {
+  const a = lum(hex), b = lum(bgHex());
+  const ok = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 1.5;
+  return `<span class="col${ok ? "" : " low"}" style="${ok ? "color" : "text-decoration-color"}:${hex}" title="${hex}"><i class="sw" style="background:${hex}"${attrs}></i>${esc(label)}</span>`;
+}
+const HEX_RE = /#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
+// escape text, wrap named colors and bare hex codes in chips
+function colorize(text, colors = [], id = null) {
+  const ranges = [];
+  colors.forEach((c, ci) => {
+    const at = text.toLowerCase().indexOf(c.text.toLowerCase());
+    if (at >= 0 && !ranges.some((r) => at < r.end && at + c.text.length > r.start)) ranges.push({ start: at, end: at + c.text.length, c, ci });
+  });
+  for (const m of text.matchAll(HEX_RE)) {
+    const at = m.index, hex = normHex(m[0]);
+    if (hex && !ranges.some((r) => at < r.end && at + m[0].length > r.start)) ranges.push({ start: at, end: at + m[0].length, c: { text: m[0], hex } });
+  }
+  ranges.sort((x, y) => x.start - y.start);
+  let out = "", pos = 0;
+  for (const r of ranges) {
+    out += esc(text.slice(pos, r.start));
+    const attrs = id != null && r.ci != null ? ` data-ci="${r.ci}" title="${esc(t("pick"))}"` : "";
+    out += chip(text.slice(r.start, r.end), r.c.hex, attrs);
+    pos = r.end;
+  }
+  return out + esc(text.slice(pos));
+}
+
 // Claude's JSON is not validated by the platform: coerce every field we use.
 function clean(d) {
   const arr = (x) => (Array.isArray(x) ? x : []);
@@ -330,6 +380,7 @@ function clean(d) {
       items: arr(s?.items).map((it) => ({
         id: String(it?.id ?? "x" + ++k), text: String(it?.text ?? ""), status: status(it?.status),
         previously: it?.previously ? String(it.previously) : null, sources: nums(it?.sources),
+        colors: arr(it?.colors).map((c) => ({ text: String(c?.text ?? ""), hex: normHex(c?.hex) })).filter((c) => c.text && c.hex),
       })).filter((it) => it.text),
     })),
     open_questions: arr(d?.open_questions).map((q, i) => ({
@@ -344,14 +395,14 @@ function renderStructure(next, sameData = false) {
   const prev = new Map();
   if (!sameData) for (const sec of structure?.sections ?? []) for (const it of sec.items) prev.set(it.id, it.text + it.status);
   for (const sec of next.sections) for (const it of sec.items)
-    if (pins.has(it.id)) { it.text = pins.get(it.id); it.status = "current"; it.previously = null; }
+    if (pins.has(it.id)) { const pin = pins.get(it.id); it.text = pin.text; it.colors = pin.colors; it.status = "current"; it.previously = null; }
   const fresh = (it) => !sameData && prev.get(it.id) !== it.text + it.status;
   structure = next;
 
   $("s-empty").classList.add("hidden");
   $("structured").classList.remove("hidden");
   $("s-title").textContent = next.title;
-  $("s-goal").textContent = next.goal;
+  $("s-goal").innerHTML = colorize(next.goal);
 
   $("sections").innerHTML = next.sections.filter((s) => s.items.length).map((sec) => `
     <div class="section"><h3>${esc(sec.heading)}</h3>
@@ -361,7 +412,7 @@ function renderStructure(next, sameData = false) {
         const pin = pins.has(it.id) ? `<span class="tag pin">${esc(t("edited"))}</span>` : "";
         const on = focus?.kind === "fix" && focus.id === it.id ? " active" : "";
         return `<div class="item pt ${it.status}${fresh(it) ? " fresh" : ""}${on}" data-src="${it.sources.join(",")}" data-id="${esc(it.id)}">
-          <div class="body">${was}<span class="text">${esc(it.text)}</span>${tag}${pin}</div>
+          <div class="body">${was}<span class="text">${colorize(it.text, it.colors, it.id)}</span>${tag}${pin}</div>
           <span class="tools"><button type="button" class="ed" title="${esc(t("edit"))}" aria-label="${esc(t("edit"))}">${PEN}</button><button type="button" class="vf" title="${esc(t("fix_voice"))}" aria-label="${esc(t("fix_voice"))}">${MIC}</button></span></div>`;
       }).join("")}
     </div>`).join("");
@@ -369,7 +420,7 @@ function renderStructure(next, sameData = false) {
   // the question being answered was resolved: leave answer mode
   if (focus?.kind === "answer" && !next.open_questions.some((q) => q.id === focus.id)) endFocus();
   renderQuestions();
-  $("prompt").textContent = next.prompt;
+  $("prompt").innerHTML = colorize(next.prompt);
 
   const live = new Set(), dead = new Set();
   for (const sec of next.sections) for (const it of sec.items)
@@ -415,6 +466,8 @@ $("questions").addEventListener("click", (e) => {
   if (q) startFocus({ kind: "answer", id: q.id, text: q.text });
 });
 $("sections").addEventListener("click", (e) => {
+  const sw = e.target.closest(".sw[data-ci]");
+  if (sw) { pickColor(sw); return; }
   const btn = e.target.closest("button");
   const el = e.target.closest(".item.pt");
   const it = el && findItem(el.dataset.id);
@@ -422,6 +475,32 @@ $("sections").addEventListener("click", (e) => {
   if (btn.classList.contains("vf")) { pins.delete(it.id); startFocus({ kind: "fix", id: it.id, text: it.text }); }
   else if (btn.classList.contains("ed")) editItem(el, it);
 });
+
+function pickColor(sw) {
+  const it = findItem(sw.closest(".item.pt")?.dataset.id);
+  const c = it?.colors[+sw.dataset.ci];
+  if (!c) return;
+  const input = document.createElement("input");
+  input.type = "color";
+  input.value = c.hex;
+  input.style.cssText = "position:fixed;opacity:0;pointer-events:none;left:0;top:0";
+  document.body.appendChild(input);
+  input.addEventListener("input", () => {           // live preview
+    sw.style.background = input.value;
+    sw.parentElement.style.color = input.value;
+  });
+  input.addEventListener("change", () => {
+    const colors = it.colors.map((x, i) => (i === +sw.dataset.ci ? { ...x, hex: input.value.toLowerCase() } : x));
+    pins.set(it.id, { text: it.text, colors });
+    it.colors = colors;
+    input.remove();
+    forceSync = true;                                // Claude rewrites the prompt with the new hex
+    scheduleStructure();
+    renderStructure(structure, true);
+  });
+  input.addEventListener("blur", () => setTimeout(() => input.remove(), 0));
+  input.click();
+}
 
 // ---------- editing a point by hand (pencil) ----------
 function editItem(el, it) {
@@ -441,7 +520,7 @@ function editItem(el, it) {
     editing = false;
     const v = box.value.trim();
     if (save && v && v !== it.text) {
-      pins.set(it.id, v);
+      pins.set(it.id, { text: v, colors: it.colors });
       forceSync = true;          // let Claude rebuild the prompt around the edit
       scheduleStructure();
     }
