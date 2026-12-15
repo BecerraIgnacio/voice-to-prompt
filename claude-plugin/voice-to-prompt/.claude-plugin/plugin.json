@@ -1,0 +1,6 @@
+{
+  "name": "voice-to-prompt",
+  "version": "0.1.0",
+  "description": "A pane beside the chat that turns what you dictate or ramble into a structured idea and a clean prompt.",
+  "types": "./types/index.d.ts"
+}

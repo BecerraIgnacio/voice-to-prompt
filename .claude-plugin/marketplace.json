@@ -1,0 +1,11 @@
+{
+  "name": "voice-to-prompt",
+  "owner": { "name": "BecerraIgnacio" },
+  "plugins": [
+    {
+      "name": "voice-to-prompt",
+      "source": "./claude-plugin/voice-to-prompt",
+      "description": "A pane beside the chat that turns what you dictate or ramble into a structured idea and a clean prompt."
+    }
+  ]
+}

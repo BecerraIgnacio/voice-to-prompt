@@ -59,6 +59,37 @@ Settings (environment variables): `PORT` (default 3000), `MODEL` (default `claud
 - `server.mjs`: static server plus `POST /api/structure` (the schema and the system prompt are here)
 - `public/index.html`: the whole UI: speech recognition, the two panes, hover linking, demo
 
+## Claude Code plugin
+
+The same idea as a pane beside the chat in Claude Code (terminal, desktop app, VS Code).
+
+You dictate or type in the normal prompt box. After a short pause, the pane shows:
+
+- **What you said**: your words, untouched.
+- **What you mean**: Haiku's structured version, with changes of mind (changed / dropped), colors as swatches, and open questions.
+- **Use this prompt** puts the clean prompt in the box. **Back to original** puts your exact words back. **Copy** copies the prompt.
+- **Fix** next to a point, or **Answer** next to an open question, adds a marker to the box. Dictate after it and the structure updates.
+
+Sending a prompt starts the next idea fresh. Each update is one Haiku call, counted in the session's usage.
+
+### Install
+
+At the prompt of a Claude Code terminal session:
+
+```
+/plugin install voice-to-prompt --marketplace BecerraIgnacio/voice-to-prompt
+```
+
+From a shell:
+
+```bash
+claude plugin install voice-to-prompt --marketplace BecerraIgnacio/voice-to-prompt
+```
+
+In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `BecerraIgnacio/voice-to-prompt`, then Add plugin.
+
+If the pane is closed, `/voice-to-prompt` opens it again. The code is in `claude-plugin/voice-to-prompt/`.
+
 ## Ideas for next steps
 
 - Swap Web Speech for a streaming STT API (Deepgram, AssemblyAI, Whisper) for better accuracy, other languages, and Firefox
