@@ -6,9 +6,9 @@ When you think out loud, ideas don't come out in order. You repeat yourself, cha
 
 voice → prompt keeps your words exactly as you said them, and beside them builds what you *mean*: a structured brief and a clean prompt, updated live as you talk.
 
-![The Claude Code plugin: a rambling dictation in the prompt box, and the structured brief beside the chat](docs/plugin.png)
+![A rambling dictation on the left becomes a structured brief and a clean prompt on the right, live](docs/demo.gif)
 
-<sub>Real output, in Spanish: about 170 words of rambling become a 70-word brief, with each fact said once.</sub>
+<sub>An example session: the purple that turns into neon green, the leaderboard that gets dropped, and the quests the speaker comes back to.</sub>
 
 ## What it does
 
@@ -52,11 +52,7 @@ Each update is one call to Claude Haiku, counted in your Claude Code usage.
 
 ### 2. Web app
 
-The same idea as a two-column page: what you said on the left, linked sentence by sentence to what you mean on the right. Hover a point to see where you said it.
-
-![The web app: the transcript on the left, the structured brief on the right](docs/web.png)
-
-<sub>Shown with sample data.</sub>
+The two-column page in the animation above: what you said on the left, linked sentence by sentence to what you mean on the right. Hover a point to see where you said it.
 
 Run it yourself with an [Anthropic API key](https://console.anthropic.com/):
 
