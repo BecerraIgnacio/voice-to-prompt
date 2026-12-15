@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "From brain dump to clean prompt. A Claude Code plugin and a web app that turn rambling speech into a structured brief.",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "start": "node web/server.mjs"

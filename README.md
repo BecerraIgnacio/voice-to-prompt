@@ -99,9 +99,9 @@ claude-plugin/voice-to-prompt/   Claude Code plugin (hooks module, types, tests)
 web/index.html                   web app (self-hosted, or as a Claude artifact)
 web/server.mjs                   small server that relays to Claude with your API key
 AGENTS.md                        how AI assistants should run and change this repo
+CONTRIBUTING.md                  how to run, check and contribute
 ```
 
-Plugin tests run with `claude plugin test claude-plugin/voice-to-prompt`.
 
 ## Roadmap
 
@@ -110,4 +110,10 @@ Plugin tests run with `claude plugin test claude-plugin/voice-to-prompt`.
 - [ ] Output formats: coding-agent prompt, spec, email, task list
 - [ ] A timeline that replays how the idea changed
 
-Ideas and pull requests are welcome. Open an issue to talk about anything bigger.
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Small fixes can go straight to a pull request; for anything bigger, [open an issue](https://github.com/BecerraIgnacio/voice-to-prompt/issues) first. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains how to run the project, the checks, and the few house rules.
+
+## License
+
+[MIT](LICENSE) © Ignacio Becerra
