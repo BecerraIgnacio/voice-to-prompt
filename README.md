@@ -1,6 +1,6 @@
 # voice → prompt
 
-**Speak messily. Send a clean prompt.**
+**From brain dump to clean prompt.**
 
 When you think out loud, ideas don't come out in order. You repeat yourself, change your mind halfway, go back to something you said two minutes ago, and the transcription mishears half of it. Sending that raw transcript to an AI passes the mess along.
 
