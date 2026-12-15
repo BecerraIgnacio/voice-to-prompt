@@ -250,16 +250,30 @@ const STR = {
     mic_unavailable: "A voz precisa do Chrome/Edge ou do app de desktop do Claude. Você ainda pode digitar.",
   },
 };
-let lang = STR[(navigator.language || "en").slice(0, 2)] ? (navigator.language || "en").slice(0, 2) : "en";
-const t = (k, ...a) => { const v = STR[lang][k] ?? STR.en[k]; return typeof v === "function" ? v(...a) : v; };
+// Any other language: Claude translates the English labels once, and the browser keeps them.
+const baseCode = (v) => (/^([a-z]{2,3})(?:[-_]|$)/i.exec(String(v || "").trim())?.[1] || "").toLowerCase();
+const EN_FLAT = Object.fromEntries(Object.entries(STR.en).map(([k, v]) =>
+  [k, typeof v === "function" ? "synced · {n} segments" : v.replace(/<\/?b>/g, "")]));
+const isGen = (v) => !!v && typeof v === "object" && Object.keys(EN_FLAT).every((k) => typeof v[k] === "string");
+const loadGen = (code) => { try { const v = JSON.parse(localStorage.getItem("vtp-ui-" + code)); return isGen(v) ? v : null; } catch { return null; } };
+const wanted = baseCode(navigator.language) || "en";
+let gen = STR[wanted] ? null : loadGen(wanted);   // labels for a language that isn't built in
+let lang = STR[wanted] || gen ? wanted : "en";
+// Generated labels are text from Claude: always set with textContent.
+const t = (k, ...a) => {
+  const v = STR[lang]?.[k] ?? gen?.[k] ?? STR.en[k];
+  if (typeof v === "function") return v(...a);
+  return a.length ? String(v).replace("{n}", a[0]) : v;
+};
 let statusKey = ["idle"];
-function applyLang(code) {
-  if (!STR[code]) return;
+function applyLang(code, dict = null) {
+  if (!STR[code] && !dict) return;
   lang = code;
+  gen = STR[code] ? null : dict;
   document.documentElement.lang = code;
   document.querySelectorAll("[data-t]").forEach((el) => {
     if (el.id === "mic") return;
-    if (el.dataset.t === "t_empty") el.innerHTML = t("t_empty"); else el.textContent = t(el.dataset.t);
+    if (el.dataset.t === "t_empty" && STR[lang]) el.innerHTML = t("t_empty"); else el.textContent = t(el.dataset.t);
   });
   $("mic").textContent = t(listening ? "listening" : "start");
   $("typed").placeholder = t("typed");
@@ -267,6 +281,31 @@ function applyLang(code) {
   if (structure) renderStructure(structure, true);
   document.querySelectorAll(".seg .ans").forEach((el) => (el.textContent = "↳ " + t(el.dataset.k)));
   if (focus) showFocus();
+}
+
+let translatingLang = "";
+async function ensureLang(code) {
+  code = baseCode(code);
+  if (!code || (code === lang && (STR[code] || gen))) return;
+  if (STR[code]) return applyLang(code);
+  const kept = loadGen(code);
+  if (kept) return applyLang(code, kept);
+  if (translatingLang === code) return;
+  translatingLang = code;
+  try {
+    const sample = await samplePromise;
+    if (!sample) return;
+    const v = await sample.json(
+      `Translate the values of this JSON object, the labels of a small app's interface, into the language with ISO 639-1 code "${code}". Keep the keys, keep them short, keep "{n}", "▶" and "…" where they are. Reply with only the JSON object.\n\n${JSON.stringify(EN_FLAT)}`,
+      { model: "claude-haiku-5-5", modelTier: "quick", effort: "low", cache: { gcTime: 86400000 } });
+    if (!isGen(v)) return;
+    try { localStorage.setItem("vtp-ui-" + code, JSON.stringify(v)); } catch {}
+    applyLang(code, v);
+  } catch {
+    // no labels: the page stays in English
+  } finally {
+    translatingLang = "";
+  }
 }
 
 const RULES = `You turn someone's spoken thinking into a clean brief. The point of this tool is that the result is BETTER than what they said: the same information, with the repetition, hesitation, false starts and transcription errors of speech taken out.
@@ -374,7 +413,7 @@ async function runStructure() {
     if (sentEpoch !== epoch) return;
     syncedCount = sentCount;
     const next = clean(data);
-    if (STR[next.lang] && next.lang !== lang) applyLang(next.lang);
+    if (next.lang && next.lang !== lang) void ensureLang(next.lang);
     if (focus?.kind === "fix" && segments.slice(0, sentCount).some((x) => x.about?.kind === "fix" && x.about.id === focus.id)) endFocus();
     if (editing) pendingRender = next; else renderStructure(next);
     setStatus("synced", "", sentCount);
@@ -722,7 +761,8 @@ $("demo").onclick = async () => {
   $("demo").disabled = false;
 };
 
-applyLang(lang);
+applyLang(lang, gen);
+if (lang !== wanted) void ensureLang(wanted);
 }
 </script>
 </body>

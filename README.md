@@ -19,7 +19,7 @@ voice → prompt keeps your words exactly as you said them, and beside them buil
 - **Asks what's missing.** Real gaps become open questions. Answer one by voice and the brief updates.
 - **Lets you fix it.** Correct any point by voice, or by typing.
 - **Shows colors.** "A navy background" shows up in navy with a swatch, and the prompt carries the hex code, so you can check the shade before you send it.
-- **Speaks your language.** The interface follows the language you speak (English, Spanish and Portuguese so far).
+- **Speaks your language.** The interface starts in your system's or browser's language and follows the one you speak. English, Spanish and Portuguese are built in; any other language is translated once by Claude and kept.
 
 ## Two ways to use it
 

@@ -19,39 +19,96 @@ const statusA = atom({ plugin: 'voice-to-prompt', key: 'status' } as const, 'idl
 const langA = atom({ plugin: 'voice-to-prompt', key: 'lang' } as const, 'en')
 const appliedA = atom({ plugin: 'voice-to-prompt', key: 'isApplied' } as const, false)
 const rawOpenA = atom({ plugin: 'voice-to-prompt', key: 'isRawOpen' } as const, false)
+const dictA = atom({ plugin: 'voice-to-prompt', key: 'dict' } as const, null, { shape: 'dict-1' })
 
-// ---------- interface text, following the language you speak ----------
-const STR = {
-  en: {
-    said: 'What you said', mean: 'What you mean', open: 'Still open', prompt: 'Ready-to-use prompt',
-    use: 'Use this prompt', back: 'Back to original', copy: 'Copy', answer: 'Answer', fix: 'Fix',
-    changed: 'changed', dropped: 'dropped',
-    hint: 'Dictate or type in the prompt box. After a short pause the structured version appears here.',
-    status: { idle: 'waiting', structuring: 'structuring…', synced: 'up to date', error: "couldn't structure, keep going", sent: 'sent' },
-    answerTag: 'answer', fixTag: 'fix', more: 'more', less: 'less',
-    summary: (n: number, c: number, d: number) => [`${n} point${n === 1 ? '' : 's'}`, c && `${c} changed`, d && `${d} dropped`].filter(Boolean).join(' · '),
-  },
+// ---------- interface text, in the language you speak ----------
+// English, Spanish and Portuguese are built in. Any other language is
+// translated once by the model and kept in the store.
+const EN = {
+  said: 'What you said', mean: 'What you mean', open: 'Still open', prompt: 'Ready-to-use prompt',
+  use: 'Use this prompt', back: 'Back to original', copy: 'Copy', answer: 'Answer', fix: 'Fix',
+  changed: 'changed', dropped: 'dropped', more: 'more', less: 'less',
+  hint: 'Dictate or type in the prompt box. After a short pause the structured version appears here.',
+  points: 'Points', changes: 'Changed', discarded: 'Dropped',
+  status_idle: 'waiting', status_structuring: 'structuring…', status_synced: 'up to date',
+  status_error: "couldn't structure, keep going", status_sent: 'sent',
+  answerTag: 'answer', fixTag: 'fix',
+}
+type Dict = typeof EN
+const KEYS = Object.keys(EN) as (keyof Dict)[]
+const BUILT_IN: Record<string, Dict> = {
+  en: EN,
   es: {
     said: 'Lo que dijiste', mean: 'Lo que querés decir', open: 'Sin resolver', prompt: 'Prompt listo para usar',
     use: 'Usar este prompt', back: 'Volver al original', copy: 'Copiar', answer: 'Responder', fix: 'Corregir',
-    changed: 'cambió', dropped: 'descartado',
+    changed: 'cambió', dropped: 'descartado', more: 'más', less: 'menos',
     hint: 'Dictá o escribí en el cuadro de mensaje. Después de una pausa corta aparece acá la versión ordenada.',
-    status: { idle: 'esperando', structuring: 'ordenando…', synced: 'al día', error: 'no se pudo ordenar, seguí', sent: 'enviado' },
-    answerTag: 'respuesta', fixTag: 'corregir', more: 'más', less: 'menos',
-    summary: (n: number, c: number, d: number) => [`${n} punto${n === 1 ? '' : 's'}`, c && `${c} cambi${c === 1 ? 'ó' : 'aron'}`, d && `${d} descartado${d === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
+    points: 'Puntos', changes: 'Cambios', discarded: 'Descartados',
+    status_idle: 'esperando', status_structuring: 'ordenando…', status_synced: 'al día',
+    status_error: 'no se pudo ordenar, seguí', status_sent: 'enviado',
+    answerTag: 'respuesta', fixTag: 'corregir',
   },
   pt: {
     said: 'O que você disse', mean: 'O que você quer dizer', open: 'Em aberto', prompt: 'Prompt pronto para usar',
     use: 'Usar este prompt', back: 'Voltar ao original', copy: 'Copiar', answer: 'Responder', fix: 'Corrigir',
-    changed: 'mudou', dropped: 'descartado',
+    changed: 'mudou', dropped: 'descartado', more: 'mais', less: 'menos',
     hint: 'Dite ou digite na caixa de mensagem. Depois de uma pausa curta, a versão organizada aparece aqui.',
-    status: { idle: 'esperando', structuring: 'organizando…', synced: 'em dia', error: 'não deu para organizar, continue', sent: 'enviado' },
-    answerTag: 'resposta', fixTag: 'corrigir', more: 'mais', less: 'menos',
-    summary: (n: number, c: number, d: number) => [`${n} ponto${n === 1 ? '' : 's'}`, c && `${c} mud${c === 1 ? 'ou' : 'aram'}`, d && `${d} descartado${d === 1 ? '' : 's'}`].filter(Boolean).join(' · '),
+    points: 'Pontos', changes: 'Mudanças', discarded: 'Descartados',
+    status_idle: 'esperando', status_structuring: 'organizando…', status_synced: 'em dia',
+    status_error: 'não deu para organizar, continue', status_sent: 'enviado',
+    answerTag: 'resposta', fixTag: 'corrigir',
   },
-} as const
-type Lang = keyof typeof STR
-const strings = (lang: string) => STR[(lang in STR ? lang : 'en') as Lang]
+}
+const strings = (lang: string, generated: Record<string, string> | null): Dict =>
+  BUILT_IN[lang] ?? (generated ? ({ ...EN, ...generated } as Dict) : EN)
+
+const asLang = (v: unknown) => {
+  const m = /^([a-z]{2,3})(?:[-_.@]|$)/i.exec(typeof v === 'string' ? v.trim() : '')
+  return m && m[1] ? m[1].toLowerCase() : ''
+}
+
+// The language to start in, before you have said anything: the system's.
+async function detectLang($: EngineInterface): Promise<string> {
+  for (const v of [await $.env.get('LC_ALL'), await $.env.get('LC_MESSAGES'), await $.env.get('LANG'), await $.env.get('LANGUAGE')]) {
+    const l = asLang(v)
+    if (l && l !== 'c') return l
+  }
+  const { sysname } = await $.session.machine()
+  if (sysname === 'Windows_NT') {
+    const r = await $.process
+      .run(['powershell', '-NoProfile', '-Command', '(Get-Culture).TwoLetterISOLanguageName'], { timeoutMs: 5000 })
+      .catch(() => null)
+    const l = r && r.exitCode === 0 ? asLang(r.stdout) : ''
+    if (l) return l
+  }
+  return 'en'
+}
+
+let translating = ''
+// Makes sure the interface has text in `lang`: built in, kept, or translated now.
+async function ensureDict($: EngineInterface, lang: string) {
+  if (BUILT_IN[lang]) return update($, dictA, () => null)
+  const kept = await $.store.get(`ui:${lang}`)
+  if (isDict(kept)) return update($, dictA, () => kept)
+  if (translating === lang) return
+  translating = lang
+  const r = await $.model.complete({
+    model: MODEL,
+    effort: 'low',
+    maxTokens: 2000,
+    timeoutMs: 30000,
+    schema: { type: 'object', additionalProperties: false, required: KEYS, properties: Object.fromEntries(KEYS.map(k => [k, { type: 'string' }])) },
+    prompt: `Translate the values of this JSON object, the labels of a small app's interface, into the language with ISO 639-1 code "${lang}". Keep the keys, keep them short, and keep the "…" where it is. "answerTag" and "fixTag" are one lowercase word each. Reply with the JSON object only.\n\n${JSON.stringify(EN)}`,
+  })
+  translating = ''
+  const dict = r.isAnswered ? safeParse(r.text) : null
+  if (!isDict(dict)) return
+  await $.store.set(`ui:${lang}`, dict)
+  await update($, dictA, () => dict)
+}
+function isDict(v: unknown): v is Record<string, string> {
+  return !!v && typeof v === 'object' && KEYS.every(k => typeof (v as Record<string, unknown>)[k] === 'string')
+}
 
 const RULES = `You turn someone's spoken thinking into a clean brief. The point of this tool is that the result is BETTER than what they said: the same information, with the repetition, hesitation, false starts and transcription errors of speech taken out.
 
@@ -64,7 +121,7 @@ How speech works and what to do with it:
 - Changes of mind ("no, mentira", "mejor", "actually"): keep only the final version as the item, status "changed", the old version in "previously". A point they abandon: status "dropped", "previously" set.
 - Returning to an earlier point adds detail to that point; it is not a new item.
 - A question they ask out loud ("¿cómo hacés que se lleven bien?") is usually part of what they want solved: fold it into "goal" and "prompt" as a request, once. It is not an open question.
-- Bracketed markers: after [answer: ...] / [respuesta: ...] / [resposta: ...] the words answer that open question (remove it, fold the answer into the items). After [fix: ...] / [corregir: ...] / [corrigir: ...] the words say how to change that point (apply it).
+- Bracketed markers, whose first word may be in any language: after [answer: ...] (respuesta, resposta, réponse, Antwort…) the words answer that open question (remove it, fold the answer into the items). After [fix: ...] (corregir, corrigir, corriger, korrigieren…) the words say how to change that point (apply it).
 
 Output:
 - "title": 2-5 words. "goal": one plain sentence of what they want, no invented action verb.
@@ -192,9 +249,11 @@ async function structure($: EngineInterface, raw: string) {
   if (!parsed) return setStatus($, 'error')
   fresh = false
   await update($, structA, () => parsed)
-  if (parsed.lang in STR) {
-    await update($, langA, () => parsed.lang)
-    await $.store.set('lang', parsed.lang)
+  const spoken = asLang(parsed.lang)
+  if (spoken && spoken !== (await read($, langA))) {
+    await update($, langA, () => spoken)
+    await $.store.set('lang', spoken)
+    void ensureDict($, spoken)
   }
   return setStatus($, 'synced')
 }
@@ -288,7 +347,9 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'voice-to-prompt', description: 'Open the pane that structures what you dictate' })
     const saved = await $.store.get('lang')
-    if (typeof saved === 'string' && saved in STR) await update($, langA, () => saved)
+    const start = asLang(saved) || (await detectLang($))
+    await update($, langA, () => start)
+    void ensureDict($, start)
     void $.ui.open({ id: PANE, title: 'voice → prompt' })
     $.clock.every(600, () => {
       void tick($)
@@ -321,8 +382,9 @@ export const register: Register = on => {
     const s = await read($, structA)
     const status = await read($, statusA)
     const lang = await read($, langA)
+    const dict = await read($, dictA)
     const isApplied = await read($, appliedA)
-    const t = strings(lang)
+    const t = strings(lang, dict)
 
     const rich = (text: string, colors: Color[] = [], strike = false) => (
       <Text strikethrough={strike}>
@@ -369,17 +431,18 @@ export const register: Register = on => {
     const toggleRaw = () => update($, rawOpenA, v => !v)
     const statusColor = status === 'synced' ? 'success' : status === 'structuring' ? 'warning' : status === 'error' ? 'error' : undefined
     const items = s ? s.sections.flatMap(sec => sec.items) : []
-    const summary = t.summary(
-      items.filter(i => i.status !== 'dropped').length,
-      items.filter(i => i.status === 'changed').length,
-      items.filter(i => i.status === 'dropped').length,
-    )
+    const nPoints = items.filter(i => i.status !== 'dropped').length
+    const nChanged = items.filter(i => i.status === 'changed').length
+    const nDropped = items.filter(i => i.status === 'dropped').length
+    const summary = [`${t.points}: ${nPoints}`, nChanged ? `${t.changes}: ${nChanged}` : '', nDropped ? `${t.discarded}: ${nDropped}` : '']
+      .filter(Boolean)
+      .join(' · ')
 
     return (
       <Box flexDirection="column" gap={1}>
         <Text>
           <Text color={statusColor} dimColor={!statusColor}>● </Text>
-          <Text dimColor>{t.status[status]}</Text>
+          <Text dimColor>{t[`status_${status}`]}</Text>
           {s ? <Text dimColor>{'  ·  '}{summary}</Text> : null}
         </Text>
 

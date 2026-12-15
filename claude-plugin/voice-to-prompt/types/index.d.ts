@@ -27,6 +27,7 @@ declare module 'claude-code' {
       lang: string
       isApplied: boolean
       isRawOpen: boolean
+      dict: Shaped<Record<string, string> | null>
     }
   }
 }

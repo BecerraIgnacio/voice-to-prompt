@@ -22,6 +22,8 @@ const REPLY = {
 test('dictation in the box becomes a structure; Use swaps in the prompt; Back restores the words', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
+  mock.env(on, { LANG: 'es_AR.UTF-8' })
+  on('session.machine', () => ({ value: { sysname: 'Linux', release: '6', machine: 'x86_64', packageManagers: [], runtimes: [] } }))
   let box = ''
   const fills: { text: string; mode?: string }[] = []
   const asks: string[] = []
@@ -61,7 +63,7 @@ test('dictation in the box becomes a structure; Use swaps in the prompt; Back re
   expect(await ui.find({ type: 'Text', text: /Lo que querés decir/i })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: /Botones naranjas/ })).toBeTruthy()
 
-  expect((await ui.find({ type: 'Text', text: /2 puntos/ }))?.text).toContain('2 puntos · 1 cambió')
+  expect((await ui.find({ type: 'Text', text: /Puntos: 2/ }))?.text).toContain('Puntos: 2 · Cambios: 1')
   expect((await ui.find({ type: 'Button', key: 'raw' }))?.text).toBe('más')
   await $.ui.press({ plugin: 'voice-to-prompt', key: 'raw' })
   expect((await ui.find({ type: 'Button', key: 'raw' }))?.text).toBe('menos')
@@ -92,6 +94,8 @@ test('dictation in the box becomes a structure; Use swaps in the prompt; Back re
 test('a sent prompt starts the next idea fresh', async ($, on) => {
   const clock = mock.clock(on)
   mock.store(on)
+  mock.env(on, { LANG: 'es_AR.UTF-8' })
+  on('session.machine', () => ({ value: { sysname: 'Linux', release: '6', machine: 'x86_64', packageManagers: [], runtimes: [] } }))
   let box = ''
   const asks: string[] = []
   on('command.register', () => ({ value: { command: 'voice-to-prompt' } }))
@@ -113,4 +117,62 @@ test('a sent prompt starts the next idea fresh', async ($, on) => {
   box = 'tema nuevo con varias palabras distintas'
   await clock.advance(700); await clock.advance(2000)
   expect(asks.at(-1)).not.toContain('Previous structure')
+})
+
+test('a language that is not built in: the interface is translated once and kept', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  mock.env(on, { LANG: 'fr_FR.UTF-8' })
+  on('session.machine', () => ({ value: { sysname: 'Linux', release: '6', machine: 'x86_64', packageManagers: [], runtimes: [] } }))
+  const asks: string[] = []
+  on('command.register', () => ({ value: { command: 'voice-to-prompt' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  on('model.complete', (_, e) => {
+    asks.push(String(e.prompt))
+    const fr = {
+      said: 'Ce que vous avez dit', mean: 'Ce que vous voulez dire', open: 'En suspens', prompt: 'Prompt prêt à l’emploi',
+      use: 'Utiliser ce prompt', back: 'Revenir à l’original', copy: 'Copier', answer: 'Répondre', fix: 'Corriger',
+      changed: 'modifié', dropped: 'abandonné', more: 'plus', less: 'moins',
+      hint: 'Dictez ou tapez dans la zone de message.', points: 'Points', changes: 'Modifiés', discarded: 'Abandonnés',
+      status_idle: 'en attente', status_structuring: 'structuration…', status_synced: 'à jour',
+      status_error: 'échec, continuez', status_sent: 'envoyé', answerTag: 'réponse', fixTag: 'corriger',
+    }
+    return { value: { isAnswered: true, text: JSON.stringify(fr), usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, model: 'claude-haiku-5-5' } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(asks.length).toBe(1)
+  expect(asks[0]).toContain('"fr"')
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /CE QUE VOUS AVEZ DIT/ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /en attente/ })).toBeTruthy()
+  await ui.unmount()
+  // a second session finds it kept and asks nothing
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await clock.settle()
+  expect(asks.length).toBe(1)
+})
+
+test('on Windows the starting language comes from the system culture', async ($, on) => {
+  const clock = mock.clock(on)
+  mock.store(on)
+  mock.env(on, {})
+  const ran: string[][] = []
+  on('session.machine', () => ({ value: { sysname: 'Windows_NT', release: '10', machine: 'x86_64', packageManagers: [], runtimes: [] } }))
+  on('process.run', (_, e) => {
+    ran.push([...e.argv])
+    return { value: { exitCode: 0, stdout: 'es\r\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('command.register', () => ({ value: { command: 'voice-to-prompt' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(ran[0]?.[0]).toBe('powershell')
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /LO QUE DIJISTE/ })).toBeTruthy()
+  await ui.unmount()
 })
