@@ -225,10 +225,12 @@ Rules:
 - "Hand edits" are points the speaker rewrote by typing: keep those ids with exactly that text and colors, and status "current", unless later speech changes them.
 - Colors: when the speaker mentions or describes a color ("azul marino", "verde agua", "a blue like Facebook's", "más oscuro"), give that item a "colors" entry {"text": the exact words naming the color as they appear in the item's text, "hex": "#RRGGBB" your best match}. Update the hex when they adjust it. In "prompt", write each color name followed by its hex in parentheses, e.g. "azul marino (#1F2A44)". Items with no color get "colors": [].
 - Keep item ids and question ids stable: reuse ids from the previous structure for the same points. New ones get new ids.
-- Group items into a few sections with headings that fit the content (e.g. Product, Features, Tech, Constraints, Audience). Never invent content the speaker did not say.
+- Use ONLY what the speaker said. Never add facts, context or labels they did not say: do not decide what something is (an app, a website, a product, a project), and do not add causes, platforms, audiences, features or details. If they refer to something without naming it ("lo estuve probando", "it", "eso"), keep it unnamed ("lo que estuve probando"), and if knowing what it is matters, ask it as an open question.
+- Every item must be a point the speaker made. A remark about what they want done ("eso habría que corregirlo", "let's fix that") is not an item: it is the request, and it goes in "goal" and "prompt".
+- Group items into a few sections with headings that fit the content.
 - open_questions: at most 3, only real gaps or unresolved choices in what was said, phrased as short questions to the speaker.
 - Write everything (headings included) in the speaker's language, short and concrete. "lang" is its ISO 639-1 code.
-- "prompt" restates the current idea as a request the speaker could paste into an AI assistant: only current points, nothing dropped. Do NOT add requests, next steps or goals the speaker never said (no "help me define...", "suggest...", "what do I need to start"). If they never said what they want done, just describe the idea.
+- "prompt" restates the current idea as a request the speaker could paste into an AI assistant: only current points, nothing dropped. Every statement in it must come from the transcript: no invented context ("I'm testing an app" when they only said "I was testing it"), and no requests, next steps or goals they never said (no "help me define...", "suggest...", "what do I need to start"). If they never said what they want done, just describe the idea. Before answering, check each sentence of "prompt" and "goal" against the transcript and remove anything not said.
 - If there is little to structure yet, return what you can.
 
 Reply with only one JSON object of exactly this shape:
@@ -483,7 +485,8 @@ function pickColor(sw) {
   const input = document.createElement("input");
   input.type = "color";
   input.value = c.hex;
-  input.style.cssText = "position:fixed;opacity:0;pointer-events:none;left:0;top:0";
+  const r = sw.getBoundingClientRect();            // the browser opens the picker next to the input
+  input.style.cssText = `position:fixed;left:${r.left}px;top:${r.bottom}px;width:${r.width}px;height:1px;opacity:0;border:0;padding:0;pointer-events:none`;
   document.body.appendChild(input);
   input.addEventListener("input", () => {           // live preview
     sw.style.background = input.value;
