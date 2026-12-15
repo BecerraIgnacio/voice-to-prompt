@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Voice to prompt</title>
-<meta name="claude:search" content="A two-pane voice notepad: you think out loud and the left side keeps your exact words while the right side turns them into a structured idea that updates live. Changes of mind are shown as changed or dropped points, each linked back to the sentence it came from. Open questions can be answered by voice to resolve them. The interface follows the language you speak. Ends with a clean prompt you can copy. Like a live meeting-notes summarizer for your own rambling.">
+<meta name="claude:search" content="A two-pane voice notepad: you think out loud and the left side keeps your exact words while the right side turns them into a structured idea that updates live. Changes of mind are shown as changed or dropped points, each linked back to the sentence it came from. Open questions can be answered by voice to resolve them. Any point can be fixed by typing (pencil) or by saying what to change (mic). The interface follows the language you speak. Ends with a clean prompt you can copy. Like a live meeting-notes summarizer for your own rambling.">
 <style>
   :root { color-scheme: light dark;
     --bg: light-dark(#f6f5f1,#141413); --panel: light-dark(#fff,#1e1e1c); --ink: light-dark(#1d1d1b,#ecebe6); --muted: light-dark(#8a877f,#8f8c84); --line: light-dark(#e4e1d8,#33322e);
@@ -82,6 +82,17 @@
   #answering { display: flex; align-items: center; gap: 10px; padding: 10px 24px; background: var(--changed-soft); border-top: 1px solid var(--line); font-size: 14px; }
   #answering b { flex: 1; font-weight: 600; }
   #answering span { color: var(--changed); font-weight: 600; white-space: nowrap; }
+  .item.pt { position: relative; }
+  .tools { display: flex; gap: 4px; opacity: 0; transition: opacity .15s; align-self: flex-start; }
+  .item.pt:hover .tools, .item.pt:focus-within .tools, .item.pt.active .tools { opacity: 1; }
+  @media (hover: none) { .tools { opacity: .6; } }
+  .tools button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 8px; color: var(--muted); }
+  .tools button:hover { color: var(--ink); }
+  .tools svg { width: 16px; height: 16px; }
+  .item.pt.active { background: var(--changed-soft); outline: 1px solid var(--changed); }
+  .item .tag.pin { background: var(--accent-soft); color: var(--accent); }
+  .edit-box { width: 100%; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; padding: 4px 8px; resize: none; overflow: hidden; }
+  .item.editing .tools { display: none; }
 </style>
 </head>
 <body>
@@ -131,6 +142,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
 
 // ---------- interface language: follows the language you speak ----------
 const STR = {
@@ -141,6 +153,7 @@ const STR = {
     s_empty: "The structured version builds itself here as you talk. Hover a point to see where you said it.",
     prompt_h: "Ready-to-use prompt", copy: "Copy", copied: "Copied", copy_fail: "Select and copy",
     open_h: "Still open", changed: "changed", dropped: "dropped", answer: "Answer", answering: "Answering:", done: "Done", ans_tag: "answer",
+    edit: "Edit", fix_voice: "Say what to fix", fixing: "Fixing:", fix_tag: "correction", edited: "edited",
     structuring: "structuring", synced: (n) => `synced · ${n} segment${n === 1 ? "" : "s"}`, cleared: "Cleared. Start again whenever you like.",
     no_claude: "Claude isn't available in this view", not_allowed: "Claude access not allowed", busy: "Claude is busy, keep talking",
     retry: "couldn't structure, will retry on next sentence", no_mic: "mic not allowed, you can type",
@@ -153,6 +166,7 @@ const STR = {
     s_empty: "Acá se arma la versión ordenada mientras hablás. Pasá el mouse por un punto para ver dónde lo dijiste.",
     prompt_h: "Prompt listo para usar", copy: "Copiar", copied: "Copiado", copy_fail: "Seleccioná y copiá",
     open_h: "Sin resolver", changed: "cambió", dropped: "descartado", answer: "Responder", answering: "Respondiendo:", done: "Listo", ans_tag: "respuesta",
+    edit: "Editar", fix_voice: "Decir qué corregir", fixing: "Corrigiendo:", fix_tag: "corrección", edited: "editado",
     structuring: "ordenando", synced: (n) => `al día · ${n} segmento${n === 1 ? "" : "s"}`, cleared: "Borrado. Empezá de nuevo cuando quieras.",
     no_claude: "Claude no está disponible en esta vista", not_allowed: "No se permitió usar Claude", busy: "Claude está ocupado, seguí hablando",
     retry: "no se pudo ordenar, reintenta con la próxima frase", no_mic: "micrófono no permitido, podés escribir",
@@ -165,6 +179,7 @@ const STR = {
     s_empty: "A versão organizada se monta aqui enquanto você fala. Passe o mouse sobre um ponto para ver onde você disse.",
     prompt_h: "Prompt pronto para usar", copy: "Copiar", copied: "Copiado", copy_fail: "Selecione e copie",
     open_h: "Em aberto", changed: "mudou", dropped: "descartado", answer: "Responder", answering: "Respondendo:", done: "Pronto", ans_tag: "resposta",
+    edit: "Editar", fix_voice: "Dizer o que corrigir", fixing: "Corrigindo:", fix_tag: "correção", edited: "editado",
     structuring: "organizando", synced: (n) => `em dia · ${n} segmento${n === 1 ? "" : "s"}`, cleared: "Limpo. Comece de novo quando quiser.",
     no_claude: "Claude não está disponível nesta visualização", not_allowed: "Uso do Claude não permitido", busy: "Claude está ocupado, continue falando",
     retry: "não deu para organizar, tenta de novo na próxima frase", no_mic: "microfone não permitido, você pode digitar",
@@ -186,7 +201,8 @@ function applyLang(code) {
   $("typed").placeholder = t("typed");
   setStatus(...statusKey);
   if (structure) renderStructure(structure, true);
-  document.querySelectorAll(".seg .ans").forEach((el) => (el.textContent = "↳ " + t("ans_tag")));
+  document.querySelectorAll(".seg .ans").forEach((el) => (el.textContent = "↳ " + t(el.dataset.k)));
+  if (focus) showFocus();
 }
 
 const RULES = `You turn someone's live, spoken thinking into a clean structure.
@@ -200,6 +216,8 @@ Rules:
 - When they abandon something, keep it with status "dropped" and "previously" set, so the change stays visible.
 - When they return to an earlier point to add detail, merge the detail into that point.
 - A segment marked (answer to open question "...") answers that question: remove the question from open_questions and fold the answer into the relevant items (new or updated), citing the answer segment.
+- A segment marked (correction for point "ID": "...") is the speaker telling you how to fix that point: apply it to that point (rewrite, merge, split, move or drop it as they ask). It is an instruction about the structure, not new content, but cite it in that point's sources.
+- "Hand edits" are points the speaker rewrote by typing: keep those ids with exactly that text and status "current", unless later speech changes them.
 - Keep item ids and question ids stable: reuse ids from the previous structure for the same points. New ones get new ids.
 - Group items into a few sections with headings that fit the content (e.g. Product, Features, Tech, Constraints, Audience). Never invent content the speaker did not say.
 - open_questions: at most 3, only real gaps or unresolved choices in what was said, phrased as short questions to the speaker.
@@ -214,7 +232,9 @@ Reply with only one JSON object of exactly this shape:
 let segments = [];          // [{id, text, answers}]: the raw transcript, never rewritten
 let structure = null;       // last structure from Claude
 let syncedCount = 0;        // segments Claude has seen
-let answering = null;       // {id, text} of the open question being answered
+let focus = null;           // {kind: "answer"|"fix", id, text}: what the next words are about
+let pins = new Map();       // item id -> text the speaker typed by hand
+let editing = false, pendingRender = null, forceSync = false;
 let epoch = 0;              // bumps on Clear so late answers are ignored
 let listening = false;
 
@@ -223,19 +243,20 @@ const wordCount = (s) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).l
 function addSegment(text) {
   text = String(text ?? "").trim();
   if (!text) return;
-  const seg = { id: segments.length + 1, text, answers: answering?.text ?? null };
+  const seg = { id: segments.length + 1, text, about: focus ? { ...focus } : null };
   segments.push(seg);
   $("t-empty")?.remove();
   const el = document.createElement("span");
   el.className = "seg";
   el.dataset.id = seg.id;
-  if (seg.answers) el.title = seg.answers;
-  el.innerHTML = `<span class="n">${seg.id}</span>${seg.answers ? `<span class="ans">↳ ${esc(t("ans_tag"))}</span>` : ""}${esc(text)} `;
+  const k = seg.about?.kind === "fix" ? "fix_tag" : "ans_tag";
+  if (seg.about) el.title = seg.about.text;
+  el.innerHTML = `<span class="n">${seg.id}</span>${seg.about ? `<span class="ans" data-k="${k}">↳ ${esc(t(k))}</span>` : ""}${esc(text)} `;
   $("transcript").appendChild(el);
   $("left").scrollTop = $("left").scrollHeight;
   // Short fillers ("Eh,", "Bueno") stay in the transcript but don't trigger a call on their own;
   // they ride along with the next real sentence. Answers always go through.
-  if (seg.answers || wordCount(text) >= 3) scheduleStructure();
+  if (seg.about || wordCount(text) >= 3) scheduleStructure();
 }
 function setInterim(text) {
   $("interim").textContent = text;
@@ -256,16 +277,19 @@ function scheduleStructure() {
 }
 async function runStructure() {
   if (inFlight) { dirty = true; return; }
-  if (segments.length <= syncedCount || sampleBlocked) return;
+  if ((segments.length <= syncedCount && !forceSync) || !segments.length || sampleBlocked) return;
   const sample = await samplePromise;
   if (!sample) { setStatus("no_claude", "err"); return; }
-  inFlight = true; dirty = false;
+  inFlight = true; dirty = false; forceSync = false;
   setStatus("structuring", "busy");
   const sentCount = segments.length, sentEpoch = epoch;
   const transcript = segments.map((s) =>
-    `[${s.id}] ${s.answers ? `(answer to open question "${s.answers}") ` : ""}${s.text}`).join("\n");
+    `[${s.id}] ${s.about?.kind === "answer" ? `(answer to open question "${s.about.text}") `
+      : s.about?.kind === "fix" ? `(correction for point "${s.about.id}": "${s.about.text}") ` : ""}${s.text}`).join("\n");
+  const handEdits = [...pins].map(([id, txt]) => `- ${id}: ${txt}`).join("\n");
   const input = RULES +
     (structure ? `\n\nPrevious structure (keep ids stable):\n${JSON.stringify(structure)}` : "") +
+    (handEdits ? `\n\nHand edits (keep exactly):\n${handEdits}` : "") +
     `\n\nFull transcript so far:\n${transcript}`;
   try {
     const data = await sample.json(input, { model: "claude-haiku-5-5", modelTier: "quick", effort: "low" });
@@ -273,7 +297,8 @@ async function runStructure() {
     syncedCount = sentCount;
     const next = clean(data);
     if (STR[next.lang] && next.lang !== lang) applyLang(next.lang);
-    renderStructure(next);
+    if (focus?.kind === "fix" && segments.slice(0, sentCount).some((x) => x.about?.kind === "fix" && x.about.id === focus.id)) endFocus();
+    if (editing) pendingRender = next; else renderStructure(next);
     setStatus("synced", "", sentCount);
   } catch (e) {
     const code = e?.code;
@@ -318,6 +343,8 @@ function clean(d) {
 function renderStructure(next, sameData = false) {
   const prev = new Map();
   if (!sameData) for (const sec of structure?.sections ?? []) for (const it of sec.items) prev.set(it.id, it.text + it.status);
+  for (const sec of next.sections) for (const it of sec.items)
+    if (pins.has(it.id)) { it.text = pins.get(it.id); it.status = "current"; it.previously = null; }
   const fresh = (it) => !sameData && prev.get(it.id) !== it.text + it.status;
   structure = next;
 
@@ -331,13 +358,16 @@ function renderStructure(next, sameData = false) {
       ${sec.items.map((it) => {
         const tag = it.status === "changed" ? `<span class="tag">${esc(t("changed"))}</span>` : it.status === "dropped" ? `<span class="tag">${esc(t("dropped"))}</span>` : "";
         const was = it.status === "changed" && it.previously ? `<span class="was">${esc(it.previously)}</span>` : "";
-        return `<div class="item ${it.status}${fresh(it) ? " fresh" : ""}" data-src="${it.sources.join(",")}">
-          <div class="body">${was}<span class="text">${esc(it.text)}</span>${tag}</div></div>`;
+        const pin = pins.has(it.id) ? `<span class="tag pin">${esc(t("edited"))}</span>` : "";
+        const on = focus?.kind === "fix" && focus.id === it.id ? " active" : "";
+        return `<div class="item pt ${it.status}${fresh(it) ? " fresh" : ""}${on}" data-src="${it.sources.join(",")}" data-id="${esc(it.id)}">
+          <div class="body">${was}<span class="text">${esc(it.text)}</span>${tag}${pin}</div>
+          <span class="tools"><button type="button" class="ed" title="${esc(t("edit"))}" aria-label="${esc(t("edit"))}">${PEN}</button><button type="button" class="vf" title="${esc(t("fix_voice"))}" aria-label="${esc(t("fix_voice"))}">${MIC}</button></span></div>`;
       }).join("")}
     </div>`).join("");
 
   // the question being answered was resolved: leave answer mode
-  if (answering && !next.open_questions.some((q) => q.id === answering.id)) endAnswer();
+  if (focus?.kind === "answer" && !next.open_questions.some((q) => q.id === focus.id)) endFocus();
   renderQuestions();
   $("prompt").textContent = next.prompt;
 
@@ -353,33 +383,81 @@ function renderQuestions() {
   const qs = structure?.open_questions ?? [];
   $("questions").innerHTML = qs.length
     ? `<h3>${esc(t("open_h"))}</h3>` + qs.map((q) =>
-        `<div class="item q${answering?.id === q.id ? " active" : ""}" data-src="${q.sources.join(",")}" data-q="${esc(q.id)}">
+        `<div class="item q${focus?.kind === "answer" && focus.id === q.id ? " active" : ""}" data-src="${q.sources.join(",")}" data-q="${esc(q.id)}">
           <div class="body">${esc(q.text)}</div>
           <button class="ans-btn" type="button">${MIC}${esc(t("answer"))}</button></div>`).join("")
     : "";
 }
 
-// ---------- answering open questions ----------
+// ---------- answering questions and fixing points by voice ----------
+function startFocus(f) {
+  // the mic starts first: dictation must start straight from the click
+  if (dict && !listening) dict.start().catch(onMicError);
+  focus = f;
+  showFocus();
+  if (structure) renderStructure(structure, true);
+  if (!dict) $("typed").focus();
+}
+function showFocus() {
+  $("answering").firstElementChild.textContent = t(focus.kind === "fix" ? "fixing" : "answering");
+  $("ans-q").textContent = focus.text;
+  $("answering").classList.remove("hidden");
+}
+function endFocus() {
+  focus = null;
+  $("answering").classList.add("hidden");
+  if (structure && !editing) renderStructure(structure, true);
+}
+const findItem = (id) => structure?.sections.flatMap((s) => s.items).find((x) => x.id === id);
 $("questions").addEventListener("click", (e) => {
   const el = e.target.closest(".item.q");
-  if (!el) return;
-  const q = structure?.open_questions.find((x) => x.id === el.dataset.q);
-  if (!q) return;
-  // start the mic first: dictation must start straight from the click
-  if (dict && !listening) dict.start().catch(onMicError);
-  answering = { id: q.id, text: q.text };
-  $("ans-q").textContent = q.text;
-  $("answering").classList.remove("hidden");
-  renderQuestions();
-  if (!dict) $("typed").focus();
+  const q = el && structure?.open_questions.find((x) => x.id === el.dataset.q);
+  if (q) startFocus({ kind: "answer", id: q.id, text: q.text });
 });
-function endAnswer() {
-  answering = null;
-  $("answering").classList.add("hidden");
-  renderQuestions();
+$("sections").addEventListener("click", (e) => {
+  const btn = e.target.closest("button");
+  const el = e.target.closest(".item.pt");
+  const it = el && findItem(el.dataset.id);
+  if (!btn || !it) return;
+  if (btn.classList.contains("vf")) { pins.delete(it.id); startFocus({ kind: "fix", id: it.id, text: it.text }); }
+  else if (btn.classList.contains("ed")) editItem(el, it);
+});
+
+// ---------- editing a point by hand (pencil) ----------
+function editItem(el, it) {
+  if (editing) return;
+  editing = true;
+  const box = document.createElement("textarea");
+  box.className = "edit-box";
+  box.value = it.text;
+  box.rows = 1;
+  el.querySelector(".text").replaceWith(box);
+  el.classList.add("editing");
+  const fit = () => { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; };
+  fit(); box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+  let done = false;
+  const finish = (save) => {
+    if (done) return; done = true;
+    editing = false;
+    const v = box.value.trim();
+    if (save && v && v !== it.text) {
+      pins.set(it.id, v);
+      forceSync = true;          // let Claude rebuild the prompt around the edit
+      scheduleStructure();
+    }
+    const next = pendingRender ?? structure; pendingRender = null;
+    renderStructure(next, next === structure);
+  };
+  box.addEventListener("input", fit);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+  });
+  box.addEventListener("blur", () => finish(true));
 }
-$("ans-done").onclick = () => { endAnswer(); };
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && answering) endAnswer(); });
+
+$("ans-done").onclick = () => endFocus();
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && focus && !editing) endFocus(); });
 
 // ---------- side-by-side linking ----------
 function clearHl() { document.querySelectorAll(".hl").forEach((e) => e.classList.remove("hl")); }
@@ -421,7 +499,7 @@ claude.use("dictation").then((d) => {
     micBtn.classList.toggle("on", listening);
     micBtn.textContent = t(listening ? "listening" : "start");
     if (!listening) {
-      if (answering) endAnswer();
+      if (focus) endFocus();
       scheduleStructure();   // send any short leftovers once you stop
     }
   });
@@ -441,7 +519,8 @@ $("typebar").onsubmit = (e) => {
 };
 $("clear").onclick = () => {
   segments = []; structure = null; syncedCount = 0; epoch++; dirty = false; clearTimeout(timer); setInterim("");
-  if (answering) endAnswer();
+  if (focus) endFocus();
+  pins = new Map(); editing = false; pendingRender = null; forceSync = false;
   $("transcript").innerHTML = `<p class="empty" id="t-empty">${esc(t("cleared"))}</p>`;
   $("structured").classList.add("hidden"); $("s-empty").classList.remove("hidden");
   setStatus("idle");
